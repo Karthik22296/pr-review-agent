@@ -93,7 +93,7 @@ export async function resolveGeminiModelCandidates(
 
   // Deduplicate and return top 5 models for fallback rotation
   const uniqueCandidates = Array.from(new Set(candidates)).slice(0, 5);
-  console.log(`Model rotation pool (${wantDeep ? "deep" : "standard"}):`, uniqueCandidates);
+  console.warn(`Model rotation pool (${wantDeep ? "deep" : "standard"}):`, uniqueCandidates);
   return uniqueCandidates;
 }
 

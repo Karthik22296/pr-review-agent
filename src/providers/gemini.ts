@@ -21,7 +21,7 @@ export class GeminiProvider implements ReviewProvider {
 
     for (let i = 0; i < this.models.length; i++) {
       const modelName = this.models[i];
-      console.log(`[Gemini Provider] Trying model: ${modelName} (${i + 1}/${this.models.length})`);
+      console.warn(`[Gemini Provider] Trying model: ${modelName} (${i + 1}/${this.models.length})`);
       const model = this.genAI.getGenerativeModel({ model: modelName });
 
       for (let attempt = 1; attempt <= maxRetriesPerModel; attempt++) {
