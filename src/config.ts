@@ -29,7 +29,7 @@ export function loadRules(): string {
   const globalRules = readFileSync(path, "utf8");
   const repositoryRules = loadRepositoryRules();
   if (!repositoryRules.enabled) {
-    console.log("Notice: AI PR review is disabled by repository configuration (.github/pr-review.yml).");
+    console.warn("Notice: AI PR review is disabled by repository configuration (.github/pr-review.yml).");
     process.exit(0);
   }
   const formattedRepoRules = formatRepositoryRules(repositoryRules);
