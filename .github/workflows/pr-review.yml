@@ -68,7 +68,7 @@ jobs:
 
           # Read optional repository-specific rules as data only.
           if gh api "repos/$REPOSITORY/contents/.github/pr-review.yml?ref=$HEAD_SHA" \
-            --jq '.content' 2>/dev/null | base64 -d > /tmp/repo-review.yml 2>/dev/null; then
+            --jq '.content' 2>/dev/null | tr -d '\n' | base64 -d > /tmp/repo-review.yml 2>/dev/null; then
             if [ -s /tmp/repo-review.yml ]; then
               {
                 echo
@@ -125,7 +125,8 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          if gh api "repos/$REPOSITORY/contents/.github/pr-review.yml?ref=$HEAD_SHA" --jq '.content' 2>/dev/null | base64 -d > /tmp/repo-pr-review.yml; then
+          if gh api "repos/$REPOSITORY/contents/.github/pr-review.yml?ref=$HEAD_SHA" \
+            --jq '.content' 2>/dev/null | tr -d '\n' | base64 -d > /tmp/repo-pr-review.yml 2>/dev/null && [ -s /tmp/repo-pr-review.yml ]; then
             echo "REPOSITORY_RULES_FILE=/tmp/repo-pr-review.yml" >> "$GITHUB_ENV"
           fi
 
