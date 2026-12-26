@@ -34,7 +34,7 @@ export class GeminiProvider implements ReviewProvider {
           const errMsg = (err as Error)?.message || String(err);
           const isAuthError =
             status === 401 ||
-            status === 403 ||
+            (status === 403 && /api[_ ]key|service[_ ]disabled|billing[_ ]disabled|consumer[_ ]suspended|unregistered|suspended|blocked|leaked/i.test(errMsg)) ||
             (status === 400 && /api[_ ]key/i.test(errMsg));
 
           if (isAuthError) {

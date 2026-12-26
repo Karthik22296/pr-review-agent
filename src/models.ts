@@ -59,8 +59,8 @@ function scoreModel(modelName: string, wantDeep: boolean): number {
   } else {
     if (isFastTier) score += 1000;
     else if (isDeepTier) score += 200;
-    if (lower.includes("lite")) score -= 50;
   }
+  if (lower.includes("lite")) score -= 50;
 
   // Version weighting: e.g. gemini-4 -> 400, gemini-3.8 -> 380, gemini-2.5 -> 250
   const versionMatch = lower.match(/gemini-(\d+)(?:\.(\d+))?/);
