@@ -68,19 +68,15 @@ jobs:
 
           # Read optional repository-specific rules as data only.
           if gh api "repos/$REPOSITORY/contents/.github/pr-review.yml?ref=$HEAD_SHA" \
-            --jq '.content' 2>/dev/null | base64 -d > /tmp/repo-review.yml; then
-            {
-              echo
-              echo "Repository-specific review configuration:"
-              cat /tmp/repo-review.yml
-            } >> /tmp/review-context.txt
+            --jq '.content' 2>/dev/null | base64 -d > /tmp/repo-review.yml 2>/dev/null; then
+            if [ -s /tmp/repo-review.yml ]; then
+              {
+                echo
+                echo "Repository-specific review configuration:"
+                cat /tmp/repo-review.yml
+              } >> /tmp/review-context.txt
+            fi
           fi
-
-          {
-            echo 'context<<EOF'
-            cat /tmp/review-context.txt
-            echo EOF
-          } >> "$GITHUB_OUTPUT"
 
       - name: Detect repository stack
         env:
