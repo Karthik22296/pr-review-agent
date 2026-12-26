@@ -30,28 +30,47 @@ function scoreModel(modelName: string, wantDeep: boolean): number {
     lower.includes("aqa") ||
     lower.includes("imagen") ||
     lower.includes("tts") ||
-    lower.includes("whisper")
+    lower.includes("whisper") ||
+    lower.includes("live") ||
+    lower.includes("transcribe") ||
+    lower.includes("image") ||
+    lower.includes("omni") ||
+    lower.includes("genie") ||
+    lower.includes("lyria") ||
+    lower.includes("decision") ||
+    lower.includes("robotics") ||
+    lower.includes("nano-banana") ||
+    lower.includes("native-audio") ||
+    lower.includes("computer-use")
   ) {
     return -1000;
   }
 
-  const isPro = lower.includes("pro");
+  const isDeepTier = lower.includes("carbon") || lower.includes("neon") || lower.includes("pro");
+  const isArgon = lower.includes("argon");
+  const isGemini4Fast = lower.includes("helium") || lower.includes("hydrogen");
   const isFlash = lower.includes("flash");
+  const isFastTier = isGemini4Fast || isFlash;
 
   if (wantDeep) {
-    if (isPro) score += 1000;
+    if (isDeepTier) score += 1000;
+    else if (isArgon) score += 900;
+    else if (isGemini4Fast) score += 300;
     else if (isFlash) score += 200;
   } else {
-    if (isFlash) score += 1000;
-    else if (isPro) score += 200;
+    if (isFastTier) score += 1000;
+    else if (isDeepTier || isArgon) score += 200;
+    if (lower.includes("lite")) score -= 50;
   }
 
-  // Version weighting: e.g. gemini-2.5 -> 250, gemini-2.0 -> 200, gemini-1.5 -> 150
+  // Version weighting: e.g. gemini-4 -> 400, gemini-3.8 -> 380, gemini-2.5 -> 250
   const versionMatch = lower.match(/gemini-(\d+)(?:\.(\d+))?/);
   if (versionMatch) {
     const major = parseInt(versionMatch[1], 10);
     const minor = versionMatch[2] ? parseInt(versionMatch[2], 10) : 0;
     score += major * 100 + minor * 10;
+  } else if (lower.includes("helium")) {
+    score += 400;
   }
 
   if (lower.includes("latest")) score += 15;
@@ -72,8 +91,8 @@ export async function resolveGeminiModelCandidates(
   const available = await fetchAvailableGeminiModels(apiKey);
 
   const fallbackList = wantDeep
-    ? ["gemini-1.5-pro-latest", "gemini-1.5-pro", "gemini-1.5-flash-latest", "gemini-1.5-flash"]
-    : ["gemini-1.5-flash-latest", "gemini-1.5-flash", "gemini-1.5-pro-latest", "gemini-1.5-pro"];
+    ? ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"]
+    : ["gemini-3.8-flash", "gemini-helium", "gemini-4-hydrogen", "gemini-3.6-flash"];
 
   let candidates: string[] = [];
 

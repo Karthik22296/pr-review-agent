@@ -10,7 +10,7 @@ export class GeminiProvider implements ReviewProvider {
     this.genAI = new GoogleGenerativeAI(apiKey);
     this.models = Array.isArray(models) ? models.filter(Boolean) : [models].filter(Boolean);
     if (this.models.length === 0) {
-      this.models = ["gemini-1.5-flash-latest"];
+      this.models = ["gemini-3.8-flash"];
     }
   }
 
@@ -31,7 +31,19 @@ export class GeminiProvider implements ReviewProvider {
         } catch (err: unknown) {
           lastError = err;
           const status = (err as { status?: number })?.status;
-          const isTransient = status === 503 || status === 429;
+          const errMsg = (err as Error)?.message || String(err);
+          const isAuthError =
+            status === 401 ||
+            status === 403 ||
+            (status === 400 && /api[_ ]key/i.test(errMsg));
+
+          if (isAuthError) {
+            console.error(`[Gemini Provider] Authentication failed for model ${modelName} (${status ?? "unknown"}): ${errMsg}`);
+            throw err;
+          }
+
+          const isZeroQuota = status === 429 && /limit:\s*0\b/i.test(errMsg);
+          const isTransient = !isZeroQuota && (status === 503 || status === 429);
 
           if (attempt < maxRetriesPerModel && isTransient) {
             const delay = status === 429 ? attempt * 6 : attempt * 2;
@@ -40,10 +52,9 @@ export class GeminiProvider implements ReviewProvider {
             continue;
           }
 
-          // If retries failed or it's a non-transient failure (e.g. 404/not supported), rotate to next candidate
+          // If retries failed or it's a non-transient failure (e.g. 404/not supported/zero quota), rotate to next candidate
           if (i + 1 < this.models.length) {
             const nextModel = this.models[i + 1];
-            const errMsg = (err as Error)?.message || String(err);
             console.warn(`⚠️ [Gemini Provider] Model ${modelName} failed (${errMsg}). Automatically rotating to next fallback model: ${nextModel}...`);
           }
           break; // Break inner loop to try next model in outer loop
