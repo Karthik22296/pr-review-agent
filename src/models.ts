@@ -41,25 +41,24 @@ function scoreModel(modelName: string, wantDeep: boolean): number {
     lower.includes("robotics") ||
     lower.includes("nano-banana") ||
     lower.includes("native-audio") ||
-    lower.includes("computer-use")
+    lower.includes("computer-use") ||
+    lower.includes("customtools")
   ) {
     return -1000;
   }
 
   const isDeepTier = lower.includes("carbon") || lower.includes("neon") || lower.includes("pro");
-  const isArgon = lower.includes("argon");
   const isGemini4Fast = lower.includes("helium") || lower.includes("hydrogen");
   const isFlash = lower.includes("flash");
   const isFastTier = isGemini4Fast || isFlash;
 
   if (wantDeep) {
     if (isDeepTier) score += 1000;
-    else if (isArgon) score += 900;
     else if (isGemini4Fast) score += 300;
     else if (isFlash) score += 200;
   } else {
     if (isFastTier) score += 1000;
-    else if (isDeepTier || isArgon) score += 200;
+    else if (isDeepTier) score += 200;
     if (lower.includes("lite")) score -= 50;
   }
 
@@ -100,7 +99,8 @@ export async function resolveGeminiModelCandidates(
     const ranked = [...available]
       .filter(m => scoreModel(m, wantDeep) > -500)
       .sort((a, b) => scoreModel(b, wantDeep) - scoreModel(a, wantDeep));
-    candidates = ranked;
+    const availableFallbacks = fallbackList.filter(m => available.includes(m));
+    candidates = [...ranked.slice(0, 3), ...availableFallbacks, ...ranked.slice(3)];
   } else {
     candidates = fallbackList;
   }
@@ -110,8 +110,8 @@ export async function resolveGeminiModelCandidates(
     candidates = [explicit, ...candidates.filter(m => m !== explicit)];
   }
 
-  // Deduplicate and return top 5 models for fallback rotation
-  const uniqueCandidates = Array.from(new Set(candidates)).slice(0, 5);
+  // Deduplicate and return top 8 models (keeps top ranked plus free-tier fallbacks)
+  const uniqueCandidates = Array.from(new Set(candidates)).slice(0, 8);
   console.warn(`Model rotation pool (${wantDeep ? "deep" : "standard"}):`, uniqueCandidates);
   return uniqueCandidates;
 }
