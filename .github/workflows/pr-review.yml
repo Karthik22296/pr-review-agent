@@ -105,27 +105,45 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --paginate --jq '.[].filename' | head -n 50 > /tmp/changed-files-raw.txt
-          node --input-type=module -e 'import fs from "node:fs"; import("./dist/filter.js").then(({isIgnoredFile}) => { const files = fs.readFileSync("/tmp/changed-files-raw.txt", "utf8").split("\n").filter(f => f && !isIgnoredFile(f)).slice(0, 20); fs.writeFileSync("/tmp/changed-files.txt", files.join("\n")); })'
-          while IFS= read -r path; do
+          gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --paginate --jq '.[].filename' > /tmp/changed-files-raw.txt
+          node --input-type=module -e 'import fs from "node:fs"; import("./dist/filter.js").then(({isIgnoredFile}) => { const files = fs.readFileSync("/tmp/changed-files-raw.txt", "utf8").split(/\\r?\\n/).filter(f => f && !isIgnoredFile(f)).slice(0, 20); fs.writeFileSync("/tmp/changed-files.txt", files.length ? files.join("\\n") + "\\n" : ""); })'
+          while IFS= read -r path || [ -n "$path" ]; do
             [ -z "$path" ] && continue
             encoded=$(node -e 'console.log(encodeURIComponent(process.argv[1]))' "$path")
-            if content=$(gh api "repos/$REPOSITORY/contents/$encoded?ref=$HEAD_SHA" --jq '.content' 2>/dev/null | tr -d '\n' | base64 -d 2>/dev/null); then
-              printf '\n--- Source: %s ---\n' "$path" >> /tmp/review-context.txt
-              printf '%s\n' "$content" | head -c 20000 >> /tmp/review-context.txt
-              printf '\n' >> /tmp/review-context.txt
+            if gh api "repos/$REPOSITORY/contents/$encoded?ref=$HEAD_SHA" --jq '.content // empty' > /tmp/source-file.b64 &&
+               [ -s /tmp/source-file.b64 ] &&
+               base64 --decode < /tmp/source-file.b64 > /tmp/source-file.bin 2>/dev/null; then
+              SOURCE_PATH="$path" node - <<'NODE'
+          const fs = require('fs');
+          const sourcePath = process.env.SOURCE_PATH || '';
+          const bytes = fs.readFileSync('/tmp/source-file.bin');
+          fs.appendFileSync('/tmp/review-context.txt', '\\n--- Source: ' + sourcePath + ' ---\\n');
+          fs.appendFileSync('/tmp/review-context.txt', bytes.subarray(0, 20000));
+          fs.appendFileSync('/tmp/review-context.txt', Buffer.from('\\n'));
+          NODE
+            else
+              echo "::warning::Unable to fetch changed source file: $path"
             fi
           done < /tmp/changed-files.txt
 
           # Add a bounded set of repository-local imports referenced by changed files.
-          node --input-type=module -e 'import fs from "node:fs"; import("./dist/context.js").then(({findReferencedFiles}) => { const context=fs.readFileSync("/tmp/review-context.txt","utf8"); const repoPaths=fs.readFileSync("/tmp/repo-files.txt","utf8").split(/\r?\n/).filter(Boolean); fs.writeFileSync("/tmp/referenced-files.txt", findReferencedFiles(context,repoPaths,20).join("\n")); })'
-          while IFS= read -r path; do
+          node --input-type=module -e 'import fs from "node:fs"; import("./dist/context.js").then(({findReferencedFiles}) => { const context=fs.readFileSync("/tmp/review-context.txt","utf8"); const repoPaths=fs.readFileSync("/tmp/repo-files.txt","utf8").split(/\\r?\\n/).filter(Boolean); const found=findReferencedFiles(context,repoPaths,20); fs.writeFileSync("/tmp/referenced-files.txt", found.length ? found.join("\\n") + "\\n" : ""); })'
+          while IFS= read -r path || [ -n "$path" ]; do
             [ -z "$path" ] && continue
             encoded=$(node -e 'console.log(encodeURIComponent(process.argv[1]))' "$path")
-            if content=$(gh api "repos/$REPOSITORY/contents/$encoded?ref=$HEAD_SHA" --jq '.content' 2>/dev/null | tr -d '\n' | base64 -d 2>/dev/null); then
-              printf '\n--- Referenced source: %s ---\n' "$path" >> /tmp/review-context.txt
-              printf '%s\n' "$content" | head -c 12000 >> /tmp/review-context.txt
-              printf '\n' >> /tmp/review-context.txt
+            if gh api "repos/$REPOSITORY/contents/$encoded?ref=$HEAD_SHA" --jq '.content // empty' > /tmp/referenced-file.b64 &&
+               [ -s /tmp/referenced-file.b64 ] &&
+               base64 --decode < /tmp/referenced-file.b64 > /tmp/referenced-file.bin 2>/dev/null; then
+              SOURCE_PATH="$path" node - <<'NODE'
+          const fs = require('fs');
+          const sourcePath = process.env.SOURCE_PATH || '';
+          const bytes = fs.readFileSync('/tmp/referenced-file.bin');
+          fs.appendFileSync('/tmp/review-context.txt', '\\n--- Referenced source: ' + sourcePath + ' ---\\n');
+          fs.appendFileSync('/tmp/review-context.txt', bytes.subarray(0, 12000));
+          fs.appendFileSync('/tmp/review-context.txt', Buffer.from('\\n'));
+          NODE
+            else
+              echo "::warning::Unable to fetch referenced source file: $path"
             fi
           done < /tmp/referenced-files.txt
 
