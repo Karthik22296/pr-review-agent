@@ -4,7 +4,9 @@ on:
   workflow_call:
     secrets:
       GEMINI_API_KEY:
-        required: true
+        required: false
+      OPENAI_API_KEY:
+        required: false
     inputs:
       ai-model:
         required: false
