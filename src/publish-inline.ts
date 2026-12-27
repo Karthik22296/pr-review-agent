@@ -133,9 +133,16 @@ async function main() {
   const repliedCommentIds = new Set<number>();
   const resolutionReplyPattern =
     /\b(?:fixed|resolved|addressed|implemented|no longer applies|not reproducible|won't fix|wont fix|duplicate)\b/i;
+  const unresolvedReplyPattern =
+    /\b(?:not|isn't|is not|still|yet|needs? to be|hasn't been|has not been)\b.{0,24}\b(?:fixed|resolved|addressed|implemented)\b/i;
 
   for (const c of existing) {
-    if (c.in_reply_to_id && resolutionReplyPattern.test(c.body ?? "")) {
+    const replyBody = c.body ?? "";
+    if (
+      c.in_reply_to_id &&
+      resolutionReplyPattern.test(replyBody) &&
+      !unresolvedReplyPattern.test(replyBody)
+    ) {
       repliedCommentIds.add(c.in_reply_to_id);
     }
     const m = c.body?.match(/<!-- pr-review-fingerprint:([a-f0-9]+) -->/);
