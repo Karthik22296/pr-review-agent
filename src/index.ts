@@ -52,8 +52,8 @@ async function main(): Promise<void> {
     config.maxFindings = 15;
     config.minimumConfidence = 0.6;
     if (process.env.TRIAGE_REASON) {
-      context += "\\n\\n=== DEEP REVIEW DIRECTIVE ===\\nThis PR was flagged as HIGH RISK because: " +
-        process.env.TRIAGE_REASON + "\\nPerform a deep, thorough security and logic review.\\n";
+      context += "\n\n=== DEEP REVIEW DIRECTIVE ===\nThis PR was flagged as HIGH RISK because: " +
+        process.env.TRIAGE_REASON + "\nPerform a deep, thorough security and logic review.\n";
     }
   }
 
