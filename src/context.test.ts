@@ -88,3 +88,35 @@ test("handles wildcard re-exports and import query/hash suffixes", () => {
     ["src/wildcard.ts", "src/helper.ts"]
   );
 });
+
+test("excludes ignored generated and vendor paths from referenced sources", () => {
+  assert.deepEqual(
+    findReferencedFiles([
+      source("src/app.ts", 'import "../dist/generated"; import "../node_modules/pkg"; import "./bundle.min.js"; import "./real";')
+    ], [
+      "dist/generated.ts",
+      "node_modules/pkg/index.ts",
+      "src/bundle.min.js",
+      "src/real.ts"
+    ]),
+    ["src/real.ts"]
+  );
+});
+
+test("skips null and malformed source records and repository paths", () => {
+  const malformedSources = [
+    null,
+    { path: 42, content: "import './ignored';" },
+    source("src/app.ts", 'import "./valid";')
+  ] as unknown as SourceFileContext[];
+  const malformedPaths = [null, 17, "src/valid.ts"] as unknown as string[];
+
+  assert.deepEqual(
+    findReferencedFiles(malformedSources, malformedPaths),
+    ["src/valid.ts"]
+  );
+  assert.deepEqual(
+    findReferencedFiles(null as unknown as SourceFileContext[], ["src/valid.ts"]),
+    []
+  );
+});
