@@ -34,17 +34,25 @@ permissions:
   statuses: write
   checks: read
 
+concurrency:
+  group: ai-pr-review-${{ github.repository }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  review:
-    name: Initial AI review
+  # Run PR-head code only in a read-only job with no model or write secrets.
+  test:
+    name: Build and test PR changes
+    if: github.repository == 'Karthik22296/pr-review-agent' && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
-      - name: Checkout agent
+      - name: Checkout PR changes
         uses: actions/checkout@v4
         with:
-          repository: Karthik22296/pr-review-agent
-          ref: ${{ github.repository == 'Karthik22296/pr-review-agent' && (github.event.pull_request.head.sha || github.sha) || 'main' }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -53,16 +61,41 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
+
+      - name: Build and test agent
+        run: npm test
+
+  review:
+    name: Initial AI review
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Checkout agent
+        uses: actions/checkout@v4
+        with:
+          repository: Karthik22296/pr-review-agent
+          ref: main
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
 
       - name: Build agent
         run: npm run build
 
-      - name: Run unit tests
-        run: node --test dist/rules.test.js dist/providers/openai-compatible.test.js dist/validation.test.js dist/provider-errors.test.js dist/deep-review-context.test.js
-
       - name: Build review context
-        id: context
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -83,6 +116,7 @@ jobs:
           if gh api "repos/$REPOSITORY/contents/.github/pr-review.yml?ref=$HEAD_SHA" \
             --jq '.content' 2>/dev/null | tr -d '\n' | base64 -d > /tmp/repo-review.yml 2>/dev/null; then
             if [ -s /tmp/repo-review.yml ]; then
+              echo "REPOSITORY_RULES_FILE=/tmp/repo-review.yml" >> "$GITHUB_ENV"
               {
                 echo
                 echo "Repository-specific review configuration:"
@@ -150,17 +184,6 @@ jobs:
           }
           NODE
 
-      - name: Prepare repository rules
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          if gh api "repos/$REPOSITORY/contents/.github/pr-review.yml?ref=$HEAD_SHA" \
-            --jq '.content' 2>/dev/null | tr -d '\n' | base64 -d > /tmp/repo-pr-review.yml 2>/dev/null && [ -s /tmp/repo-pr-review.yml ]; then
-            echo "REPOSITORY_RULES_FILE=/tmp/repo-pr-review.yml" >> "$GITHUB_ENV"
-          fi
-
       - name: Triage PR Risk
         id: triage
         env:
@@ -182,81 +205,13 @@ jobs:
         run: node dist/index.js
 
       - name: Publish review
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          REPOSITORY: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ ! -s /tmp/review.json ]; then
             echo "No completed AI review output; see the AI review availability label/status."
             exit 0
           fi
-          node - <<'NODE'
-          const fs = require('fs');
-          const r = JSON.parse(fs.readFileSync('/tmp/review.json', 'utf8'));
-          const ciReady = fs.existsSync('/tmp/ci-ready.txt') &&
-            fs.readFileSync('/tmp/ci-ready.txt', 'utf8').trim() === 'true';
-          const blocking = (r.findings || []).some(f =>
-            ['critical', 'high', 'medium'].includes(f.severity)
-          );
-          const aiMergeReady = r.mergeRecommendation === 'ready' && ciReady && !blocking;
 
-          const riskBadge = {
-            low: '🟢 **Risk Level: Low**',
-            medium: '🟡 **Risk Level: Medium**',
-            high: '🔴 **Risk Level: High**'
-          }[r.riskLevel || 'low'] || '🟢 **Risk Level: Low**';
-          const riskSection = r.riskReason ? riskBadge + ' — *' + r.riskReason + '*' : riskBadge;
-
-          let walkthroughSection = '';
-          if (Array.isArray(r.fileWalkthrough) && r.fileWalkthrough.length > 0) {
-            const rows = r.fileWalkthrough.map(f => '| `' + f.path + '` | ' + f.summary + ' |').join('\n');
-            walkthroughSection = '### 📋 Changes Walkthrough\n| File | Summary |\n| :--- | :--- |\n' + rows;
-          }
-
-          const severityMap = {
-            critical: '🔴 CRITICAL',
-            high: '🟠 HIGH',
-            medium: '🟡 MEDIUM',
-            low: '🔵 LOW',
-            good: '✅ GOOD'
-          };
-          const findings = (r.findings || []).map(f => {
-            const suggestion = f.suggestion ? '\n\n```suggestion\n' + f.suggestion + '\n```' : '';
-            const sev = severityMap[f.severity] || String(f.severity || '').toUpperCase();
-            return '- **' + sev + ' — ' + f.title + '** (' + f.category + ')\n  ' + f.body + suggestion;
-          }).join('\n\n');
-          const tests = (r.tests || []).map(t => '- ' + t).join('\n');
-
-          const marker = '<!-- pr-review-agent-reviewed-commit:' + process.env.HEAD_SHA + ' -->';
-          const bodyParts = [
-            marker,
-            '',
-            '## 🤖 Initial PR Review',
-            '',
-            riskSection,
-            ''
-          ];
-          if (aiMergeReady) {
-            bodyParts.push(
-              '### ✅ Looks good to me (AI review)',
-              'No blocking findings were identified and all detected CI checks passed.',
-              'This is an AI recommendation, not a formal GitHub approval or a replacement for required human review.',
-              ''
-            );
-          }
-          bodyParts.push('### Summary', r.summary || 'No summary provided.', '');
-          if (walkthroughSection) bodyParts.push(walkthroughSection, '');
-          bodyParts.push(
-            findings ? '### 🔍 Findings\n\n' + findings : '### 🔍 Findings\n\nNo high-confidence issues identified.',
-            ''
-          );
-          if (tests) bodyParts.push('### 🧪 Recommended Tests\n\n' + tests, '');
-          bodyParts.push('> Informational review generated by the global PR Review Agent. Human review remains authoritative.');
-
-          fs.writeFileSync('/tmp/review.md', bodyParts.join('\n'));
-          NODE
+          node dist/publish-review.js
 
           MARKER="<!-- pr-review-agent-reviewed-commit:$HEAD_SHA -->"
           LOOKUP_OK=true
@@ -274,35 +229,22 @@ jobs:
                grep -F -- "$MARKER" /tmp/agent-pr-reviews.txt >/dev/null; then
               echo "A review summary for commit $HEAD_SHA already exists; skipping duplicate publication."
             else
-              gh pr review "$PR_NUMBER" --repo "$REPOSITORY" --comment --body-file /tmp/review.md || gh pr comment "$PR_NUMBER" --repo "$REPOSITORY" --body-file /tmp/review.md
+              gh pr review "$PR_NUMBER" --repo "$REPOSITORY" --comment --body-file /tmp/review.md \
+                || gh pr comment "$PR_NUMBER" --repo "$REPOSITORY" --body-file /tmp/review.md
             fi
           fi
 
       - name: Publish inline comments
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node dist/publish-inline.js
 
       - name: Publish commit status check
         if: always()
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
           REVIEW_UNAVAILABLE_FILE: /tmp/review-unavailable.json
         run: node dist/status.js
 
       - name: Add PR labels
         if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          REPOSITORY: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           gh label create "ai-review-unavailable" --repo "$REPOSITORY" --color "FBCA04" --description "AI review could not run because the model provider was unavailable" 2>/dev/null || true
           gh label create "ai-reviewed" --repo "$REPOSITORY" --color "0E8A16" --description "Reviewed by AI PR Review Agent" 2>/dev/null || true
