@@ -59,7 +59,7 @@ jobs:
         run: npm run build
 
       - name: Run unit tests
-        run: node --test dist/rules.test.js dist/providers/openai-compatible.test.js dist/validation.test.js
+        run: node --test dist/rules.test.js dist/providers/openai-compatible.test.js dist/validation.test.js dist/provider-errors.test.js
 
       - name: Build review context
         id: context
