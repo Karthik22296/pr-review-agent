@@ -1,6 +1,7 @@
 import type { FileWalkthrough, Finding, ReviewResult } from "./review.js";
 
 const severities = new Set(["critical", "high", "medium", "low", "good"]);
+const blockingSeverities = new Set(["critical", "high", "medium"]);
 const categories = new Set(["correctness", "security", "performance", "architecture", "testing", "maintainability", "accessibility", "dependencies"]);
 const validRiskLevels = new Set(["low", "medium", "high"]);
 
@@ -11,14 +12,25 @@ export function validateReview(result: ReviewResult, maxFindings: number, minimu
   const seenLocations = new Set<string>();
   const seenDescriptions = new Set<string>();
   const findings: Finding[] = [];
+  const findingsAreArray = Array.isArray(result.findings);
+  const rawFindings: unknown[] = findingsAreArray ? result.findings : [];
+  const findingsLimit = Number.isFinite(maxFindings) ? Math.max(0, Math.floor(maxFindings)) : 15;
+  let hasBlockingFinding = false;
 
-  for (const raw of result.findings ?? []) {
-    if (!raw || typeof raw.title !== "string" || typeof raw.body !== "string") continue;
+  // Validate every candidate before deciding merge readiness. The display limit
+  // must not hide a valid blocking finding that appears later in the model output.
+  for (const candidate of rawFindings) {
+    if (!candidate || typeof candidate !== "object") continue;
+    const raw = candidate as Finding;
+    if (typeof raw.title !== "string" || typeof raw.body !== "string") continue;
     if (!severities.has(raw.severity) || !categories.has(raw.category)) continue;
+
     const confidence = Number(raw.confidence);
     if (!Number.isFinite(confidence) || confidence < minimumConfidence || confidence > 1) continue;
     if (raw.path !== null && raw.path !== undefined && typeof raw.path !== "string") continue;
     if (raw.line !== null && raw.line !== undefined && (!Number.isInteger(raw.line) || raw.line < 1)) continue;
+
+    if (blockingSeverities.has(raw.severity)) hasBlockingFinding = true;
 
     let suggestion = typeof raw.suggestion === "string" && raw.suggestion.trim() ? raw.suggestion.trim() : null;
     if (suggestion) {
@@ -30,13 +42,13 @@ export function validateReview(result: ReviewResult, maxFindings: number, minimu
     const locationKey = [raw.path ?? "", raw.line ?? "", normalize(raw.title)].join("|");
     const descriptionKey = [normalize(raw.title), normalize(raw.body)].join("|");
 
-    // Exact duplicate descriptions can appear in multiple changed files. Keep the
-    // first occurrence, but preserve findings whose title or explanation differs.
     if (seenLocations.has(locationKey) || seenDescriptions.has(descriptionKey)) continue;
     seenLocations.add(locationKey);
     seenDescriptions.add(descriptionKey);
-    findings.push({ ...raw, confidence, suggestion });
-    if (findings.length >= maxFindings) break;
+
+    if (findings.length < findingsLimit) {
+      findings.push({ ...raw, confidence, suggestion });
+    }
   }
 
   const rawRisk = typeof result.riskLevel === "string" ? result.riskLevel.toLowerCase() : "low";
@@ -45,14 +57,14 @@ export function validateReview(result: ReviewResult, maxFindings: number, minimu
   const rawMergeRecommendation = typeof result.mergeRecommendation === "string"
     ? result.mergeRecommendation.toLowerCase()
     : "needs_human_review";
-  const hasBlockingFinding = (result.findings ?? []).some(
-    finding => finding && ["critical", "high", "medium"].includes(finding.severity)
-  );
-  const mergeRecommendation: MergeRecommendation = hasBlockingFinding
-    ? "not_ready"
-    : validMergeRecommendations.has(rawMergeRecommendation as MergeRecommendation)
-      ? rawMergeRecommendation as MergeRecommendation
-      : "needs_human_review";
+  const mergeRecommendation: MergeRecommendation =
+    !findingsAreArray
+      ? "needs_human_review"
+      : hasBlockingFinding
+        ? "not_ready"
+        : validMergeRecommendations.has(rawMergeRecommendation as MergeRecommendation)
+          ? rawMergeRecommendation as MergeRecommendation
+          : "needs_human_review";
 
   const fileWalkthrough: FileWalkthrough[] = [];
   if (Array.isArray(result.fileWalkthrough)) {
