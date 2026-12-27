@@ -123,7 +123,7 @@ jobs:
           const allSuccessful = runs.length > 0 && runs.every(run =>
             run.status === 'completed' && run.conclusion === 'success'
           );
-          fs.writeFileSync('/tmp/ci-ready.txt', allSuccessful ? 'true\\n' : 'false\\n');
+          fs.writeFileSync('/tmp/ci-ready.txt', allSuccessful ? 'true' : 'false');
           console.log('');
           console.log('Existing CI/check results:');
           if (runs.length === 0) {
