@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { loadConfig, loadRules } from "./config.js";
 import { createProvider } from "./providers/registry.js";
 import { runReview } from "./review.js";
@@ -32,8 +32,8 @@ async function main() {
   if (process.env.DEEP_REVIEW_MODE === "true") {
     console.warn("Notice: DEEP_REVIEW_MODE is enabled. Proceeding with deep analysis.");
     config.maxFindings = 15;
-    config.minimumConfidence = 0.6; // lower confidence threshold to allow more subjective findings
-    
+    config.minimumConfidence = 0.6;
+
     if (process.env.TRIAGE_REASON) {
       context += `\n\n=== DEEP REVIEW DIRECTIVE ===\nThis PR was flagged as HIGH RISK because: ${process.env.TRIAGE_REASON}\nPerform a deep, thorough security and logic review.\n`;
     }
@@ -41,7 +41,15 @@ async function main() {
 
   try {
     const result = await runReview(provider, loadRules(), context, config);
-    process.stdout.write(JSON.stringify(result, null, 2));
+    const output = JSON.stringify(result, null, 2);
+    const outputFile = process.env.REVIEW_OUTPUT_FILE;
+
+    if (outputFile) {
+      // Keep machine-readable review data separate from console diagnostics.
+      writeFileSync(outputFile, output, "utf8");
+    } else {
+      process.stdout.write(output);
+    }
   } catch (error: unknown) {
     const status = (error as { status?: number })?.status;
     if (status === 503 || status === 429) {
