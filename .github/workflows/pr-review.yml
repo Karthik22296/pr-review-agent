@@ -128,7 +128,7 @@ jobs:
           fs.appendFileSync('/tmp/changed-source-context.jsonl', JSON.stringify({ path: sourcePath, content }) + '\n');
           NODE
             else
-              echo "::warning::Unable to fetch changed source file: $path"
+              echo "::warning::Unable to fetch changed source file; see workflow logs for details."
             fi
           done < /tmp/changed-files.txt
 
@@ -149,7 +149,7 @@ jobs:
           fs.appendFileSync('/tmp/review-context.txt', Buffer.from('\n'));
           NODE
             else
-              echo "::warning::Unable to fetch referenced source file: $path"
+              echo "::warning::Unable to fetch referenced source file; see workflow logs for details."
             fi
           done < /tmp/referenced-files.txt
 
