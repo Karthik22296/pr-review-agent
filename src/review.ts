@@ -21,6 +21,7 @@ export interface ReviewResult {
   summary: string;
   riskLevel?: "low" | "medium" | "high";
   riskReason?: string;
+  mergeRecommendation?: "ready" | "not_ready" | "needs_human_review";
   fileWalkthrough?: FileWalkthrough[];
   findings: Finding[];
   tests: string[];
@@ -65,7 +66,14 @@ CRITICAL INSTRUCTIONS:
    - Only output findings with confidence >= 0.75 (high certainty). Do NOT guess or speculate.
    - Do NOT duplicate compiler errors or linter warnings already captured in "Existing CI/check results".
    - Do NOT complain about formatting, naming preferences, or unaddressed features out of scope for this PR.
-5. Severity Guidelines ("severity"):
+5. Merge Recommendation ("mergeRecommendation"):
+   - "ready" only when the diff has no confirmed critical, high, or medium severity defects, no unresolved security or correctness concerns, and the available CI/check results do not show failures.
+   - "not_ready" when a confirmed defect or failing check should be fixed before merging.
+   - "needs_human_review" when evidence is incomplete, CI is unavailable or pending, or the risk cannot be confidently assessed.
+   - Do not equate a low risk rating with merge readiness. Do not recommend "ready" merely because no findings were emitted.
+6. Informational Findings:
+   - "good" findings are positive observations, not defects. They may appear in the summary, but must never be treated as blockers or left as open inline threads.
+7. Severity Guidelines ("severity"):
    - "critical": Definite security vulnerability (OWASP, SQLi, XSS, auth bypass), data loss, fatal crash, or breaking API contract.
    - "high": Serious logic bug, race condition, resource leak, or unhandled failure path.
    - "medium": Inefficient implementation, missing validation/cleanup, unhandled edge cases.
@@ -77,6 +85,7 @@ JSON Output Schema:
   "summary": "concise 2-3 sentence overview of the pull request changes and intent",
   "riskLevel": "low|medium|high",
   "riskReason": "brief explanation of risk level based on security, auth, database, breaking API, or complex state logic",
+  "mergeRecommendation": "ready|not_ready|needs_human_review",
   "fileWalkthrough": [
     {
       "path": "path/to/file",
