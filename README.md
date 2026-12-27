@@ -93,7 +93,7 @@ Add `GEMINI_API_KEY` to the repository secrets (**Settings → Secrets and varia
 
 ## Repository Rules Configuration (`.github/pr-review.yml`)
 
-Consuming repositories can optionally customize review behavior by adding `.github/pr-review.yml` in the root of the repository:
+Consuming repositories can optionally customize review behavior by adding `.github/pr-review.yml` in the root of the repository. Unknown keys are ignored with a warning for backward compatibility. The legacy `customRules` key is still accepted but deprecated; use `custom_rules` for new configurations:
 
 ```yaml
 # Enable or disable automated AI reviews for this repo
