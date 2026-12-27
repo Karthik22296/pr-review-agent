@@ -59,10 +59,27 @@ export function loadRepositoryRules(path = process.env.REPOSITORY_RULES_FILE ?? 
       inCustomRules = false;
     }
 
-    if (line === "custom_rules:") {
-      if (customRulesSeen) throw new Error(`Duplicate custom_rules key in ${path}.`);
+    const customRulesPrefix = line.startsWith("custom_rules:")
+      ? "custom_rules:"
+      : line.startsWith("customRules:")
+        ? "customRules:"
+        : undefined;
+    if (customRulesPrefix) {
+      if (customRulesSeen) throw new Error(`Duplicate custom_rules/customRules key in ${path}.`);
       customRulesSeen = true;
-      inCustomRules = true;
+      if (customRulesPrefix === "customRules:") {
+        console.warn(`Deprecated configuration key "customRules" in ${path}; use "custom_rules" instead.`);
+      }
+
+      const listValue = line.slice(customRulesPrefix.length).trim();
+      if (listValue === "") {
+        inCustomRules = true;
+      } else if (listValue === "[]") {
+        // Empty inline arrays are valid YAML and intentionally mean no custom rules.
+        inCustomRules = false;
+      } else {
+        throw new Error(`Invalid custom rules value at ${path}:${index + 1}; use a YAML list or [].`);
+      }
       continue;
     }
 
@@ -79,8 +96,20 @@ export function loadRepositoryRules(path = process.env.REPOSITORY_RULES_FILE ?? 
       continue;
     }
 
+    if (key === "customRules") {
+      if (customRulesSeen) throw new Error(`Duplicate custom_rules/customRules key in ${path}.`);
+      customRulesSeen = true;
+      console.warn(`Deprecated configuration key "customRules" in ${path}; use "custom_rules" instead.`);
+      if (value !== "[]" && value !== "") {
+        throw new Error(`Invalid customRules value at ${path}:${index + 1}; expected a YAML list or [].`);
+      }
+      inCustomRules = false;
+      continue;
+    }
+
     if (!categories.has(key)) {
-      throw new Error(`Unknown repository review setting "${key}" at ${path}:${index + 1}.`);
+      console.warn(`Unknown repository review setting "${key}" at ${path}:${index + 1}; ignoring it for backward compatibility.`);
+      continue;
     }
     if (value !== "true" && value !== "false") {
       throw new Error(`Invalid value for "${key}" at ${path}:${index + 1}; expected true or false.`);
