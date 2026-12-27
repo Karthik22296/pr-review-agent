@@ -15,12 +15,32 @@ export class OpenAICompatibleProvider implements ReviewProvider {
   ) {
     if (!apiKey) throw new Error("OPENAI_API_KEY is required for the openai-compatible provider");
     if (!model) throw new Error("AI_MODEL is required for the openai-compatible provider");
-    this.endpoint = baseUrl.replace(/\/+$/, "") + "/chat/completions";
+
+    const normalizedBaseUrl = baseUrl.trim() || "https://api.openai.com/v1";
+    let parsedBaseUrl: URL;
+    try {
+      parsedBaseUrl = new URL(normalizedBaseUrl);
+    } catch {
+      throw new Error("OPENAI_BASE_URL must be a valid absolute URL.");
+    }
+
+    if (parsedBaseUrl.username || parsedBaseUrl.password) {
+      throw new Error("OPENAI_BASE_URL must not contain embedded credentials.");
+    }
+    const isLoopbackHost = ["localhost", "127.0.0.1", "[::1]"].includes(parsedBaseUrl.hostname);
+    if (parsedBaseUrl.protocol !== "https:" && !(parsedBaseUrl.protocol === "http:" && isLoopbackHost)) {
+      throw new Error("OPENAI_BASE_URL must use HTTPS; HTTP is allowed only for localhost or loopback testing.");
+    }
+
+    let basePath = parsedBaseUrl.pathname;
+    while (basePath.endsWith("/")) basePath = basePath.slice(0, -1);
+    this.endpoint = parsedBaseUrl.origin + basePath + "/chat/completions";
   }
 
   async review(input: { system: string; context: string }): Promise<string> {
     const response = await fetch(this.endpoint, {
       method: "POST",
+      signal: AbortSignal.timeout(120_000),
       headers: {
         Authorization: "Bearer " + this.apiKey,
         "Content-Type": "application/json"
@@ -36,9 +56,9 @@ export class OpenAICompatibleProvider implements ReviewProvider {
     });
 
     const raw = await response.text();
-    let payload: ChatCompletionResponse;
+    let payload: ChatCompletionResponse | null;
     try {
-      payload = JSON.parse(raw) as ChatCompletionResponse;
+      payload = JSON.parse(raw) as ChatCompletionResponse | null;
     } catch {
       const error = new Error("OpenAI-compatible provider returned non-JSON response (HTTP " + response.status + ").") as Error & { status?: number };
       error.status = response.status;
@@ -46,15 +66,19 @@ export class OpenAICompatibleProvider implements ReviewProvider {
     }
 
     if (!response.ok) {
-      const error = new Error(payload.error?.message || "OpenAI-compatible provider request failed (HTTP " + response.status + ").") as Error & { status?: number };
+      const message = payload && typeof payload === "object" ? payload.error?.message : undefined;
+      const error = new Error(message || "OpenAI-compatible provider request failed (HTTP " + response.status + ").") as Error & { status?: number };
       error.status = response.status;
       throw error;
+    }
+    if (!payload || typeof payload !== "object") {
+      throw new Error("OpenAI-compatible provider returned an empty or invalid JSON response.");
     }
 
     const content = payload.choices?.[0]?.message?.content;
     if (typeof content === "string" && content.trim()) return content;
     if (Array.isArray(content)) {
-      const text = content.filter(part => part.type === "text" && typeof part.text === "string").map(part => part.text).join("");
+      const text = content.filter(part => Boolean(part) && part.type === "text" && typeof part.text === "string").map(part => part.text).join("");
       if (text.trim()) return text;
     }
     throw new Error("OpenAI-compatible provider returned an empty assistant response.");
