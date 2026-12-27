@@ -1,27 +1,36 @@
 {
   "type": "object",
-  "required": ["summary", "findings", "tests"],
+  "required": ["summary", "findings", "tests", "mergeRecommendation"],
   "properties": {
     "summary": { "type": "string" },
+    "riskLevel": { "enum": ["low", "medium", "high"] },
+    "riskReason": { "type": "string" },
+    "mergeRecommendation": { "enum": ["ready", "not_ready", "needs_human_review"] },
+    "fileWalkthrough": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "summary"],
+        "properties": { "path": { "type": "string" }, "summary": { "type": "string" } }
+      }
+    },
     "findings": {
       "type": "array",
       "items": {
         "type": "object",
         "required": ["severity", "category", "title", "body", "confidence"],
         "properties": {
-          "severity": { "enum": ["critical", "high", "medium", "low"] },
+          "severity": { "enum": ["critical", "high", "medium", "low", "good"] },
           "category": { "type": "string" },
           "title": { "type": "string" },
           "body": { "type": "string" },
           "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
           "path": { "type": ["string", "null"] },
-          "line": { "type": ["integer", "null"] }
+          "line": { "type": ["integer", "null"] },
+          "suggestion": { "type": ["string", "null"] }
         }
       }
     },
-    "tests": {
-      "type": "array",
-      "items": { "type": "string" }
-    }
+    "tests": { "type": "array", "items": { "type": "string" } }
   }
 }
