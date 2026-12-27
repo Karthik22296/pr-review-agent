@@ -107,10 +107,19 @@ export function loadRepositoryRules(path = process.env.REPOSITORY_RULES_FILE ?? 
   };
 }
 
+const promptNewline = String.fromCharCode(10);
+
 export function formatRepositoryRules(rules: RepositoryRules): string {
   if (!rules.enabled) return "";
-  return [
-    "Repository-specific review categories: " + rules.categories.join(", "),
-    rules.customRules.length ? "Repository-specific rules:\n- " + rules.customRules.join("\n- ") : ""
-  ].filter(Boolean).join("\n");
+
+  const sections = [
+    "Repository-specific review categories: " + rules.categories.join(", ")
+  ];
+  if (rules.customRules.length > 0) {
+    sections.push([
+      "Repository-specific rules:",
+      ...rules.customRules.map(rule => "- " + rule)
+    ].join(promptNewline));
+  }
+  return sections.join(promptNewline);
 }
