@@ -250,3 +250,9 @@ jobs:
         run: |
           gh label create "ai-reviewed" --repo "$REPOSITORY" --color "0E8A16" --description "Reviewed by AI PR Review Agent" 2>/dev/null || true
           gh pr edit "$PR_NUMBER" --repo "$REPOSITORY" --add-label "ai-reviewed" 2>/dev/null || true
+          gh label create "ai-merge-ready" --repo "$REPOSITORY" --color "0E8A16" --description "AI review found no blocking issues; human approval and CI are still required" 2>/dev/null || true
+          if [ -s /tmp/review.json ] && node -e 'const r=require("/tmp/review.json"); const blocking=(r.findings||[]).some(f=>["critical","high","medium"].includes(f.severity)); process.exit(r.mergeRecommendation==="ready" && !blocking ? 0 : 1)'; then
+            gh pr edit "$PR_NUMBER" --repo "$REPOSITORY" --add-label "ai-merge-ready" 2>/dev/null || true
+          else
+            gh pr edit "$PR_NUMBER" --repo "$REPOSITORY" --remove-label "ai-merge-ready" 2>/dev/null || true
+          fi
