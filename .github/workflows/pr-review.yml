@@ -99,7 +99,7 @@ jobs:
         run: |
           TREE_SHA=$(gh api "repos/$REPOSITORY/commits/$HEAD_SHA" --jq '.commit.tree.sha')
           gh api "repos/$REPOSITORY/git/trees/$TREE_SHA?recursive=1" --jq '.tree[] | select(.type=="blob") | .path' > /tmp/repo-files.txt
-          node --input-type=module -e 'import fs from "node:fs"; import("./dist/stack.js").then(({detectStack}) => { const stack=detectStack(fs.readFileSync("/tmp/repo-files.txt","utf8").split(/\\r?\\n/).filter(Boolean)); fs.appendFileSync("/tmp/review-context.txt", "\\nRepository stack detected:\\n"+JSON.stringify(stack,null,2)); })'
+          node --input-type=module -e 'import fs from "node:fs"; import("./dist/stack.js").then(({detectStack}) => { const stack=detectStack(fs.readFileSync("/tmp/repo-files.txt","utf8").split(/\r?\n/).filter(Boolean)); fs.appendFileSync("/tmp/review-context.txt", "\nRepository stack detected:\n"+JSON.stringify(stack,null,2)); })'
 
       - name: Add relevant source context
         env:
@@ -109,7 +109,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --paginate --jq '.[].filename' > /tmp/changed-files-raw.txt
-          node --input-type=module -e 'import fs from "node:fs"; import("./dist/filter.js").then(({isIgnoredFile}) => { const files = fs.readFileSync("/tmp/changed-files-raw.txt", "utf8").split(/\\r?\\n/).filter(f => f && !isIgnoredFile(f)).slice(0, 20); fs.writeFileSync("/tmp/changed-files.txt", files.length ? files.join("\\n") + "\\n" : ""); })'
+          node --input-type=module -e 'import fs from "node:fs"; import("./dist/filter.js").then(({isIgnoredFile}) => { const files = fs.readFileSync("/tmp/changed-files-raw.txt", "utf8").split(/\r?\n/).filter(f => f && !isIgnoredFile(f)).slice(0, 20); fs.writeFileSync("/tmp/changed-files.txt", files.length ? files.join("\n") + "\n" : ""); })'
           : > /tmp/changed-source-context.jsonl
           while IFS= read -r path || [ -n "$path" ]; do
             [ -z "$path" ] && continue
@@ -122,10 +122,10 @@ jobs:
           const sourcePath = process.env.SOURCE_PATH || '';
           const bytes = fs.readFileSync('/tmp/source-file.bin');
           const content = bytes.subarray(0, 20000).toString('utf8');
-          fs.appendFileSync('/tmp/review-context.txt', '\\n--- Source: ' + sourcePath + ' ---\\n');
+          fs.appendFileSync('/tmp/review-context.txt', '\n--- Source: ' + sourcePath + ' ---\n');
           fs.appendFileSync('/tmp/review-context.txt', Buffer.from(content));
-          fs.appendFileSync('/tmp/review-context.txt', Buffer.from('\\n'));
-          fs.appendFileSync('/tmp/changed-source-context.jsonl', JSON.stringify({ path: sourcePath, content }) + '\\n');
+          fs.appendFileSync('/tmp/review-context.txt', Buffer.from('\n'));
+          fs.appendFileSync('/tmp/changed-source-context.jsonl', JSON.stringify({ path: sourcePath, content }) + '\n');
           NODE
             else
               echo "::warning::Unable to fetch changed source file: $path"
@@ -133,7 +133,7 @@ jobs:
           done < /tmp/changed-files.txt
 
           # Discover bounded repository-local imports from structured changed-file data.
-          node --input-type=module -e 'import fs from "node:fs"; import("./dist/context.js").then(({findReferencedFiles}) => { const sources=fs.readFileSync("/tmp/changed-source-context.jsonl","utf8").split(/\\r?\\n/).filter(Boolean).map(line=>JSON.parse(line)); const repoPaths=fs.readFileSync("/tmp/repo-files.txt","utf8").split(/\\r?\\n/).filter(Boolean); const found=findReferencedFiles(sources,repoPaths,20); fs.writeFileSync("/tmp/referenced-files.txt", found.length ? found.join("\\n") + "\\n" : ""); })'
+          node --input-type=module -e 'import fs from "node:fs"; import("./dist/context.js").then(({findReferencedFiles}) => { const sources=fs.readFileSync("/tmp/changed-source-context.jsonl","utf8").split(/\r?\n/).filter(Boolean).map(line=>JSON.parse(line)); const repoPaths=fs.readFileSync("/tmp/repo-files.txt","utf8").split(/\r?\n/).filter(Boolean); const found=findReferencedFiles(sources,repoPaths,20); fs.writeFileSync("/tmp/referenced-files.txt", found.length ? found.join("\n") + "\n" : ""); })'
           while IFS= read -r path || [ -n "$path" ]; do
             [ -z "$path" ] && continue
             encoded=$(node -e 'console.log(encodeURIComponent(process.argv[1]))' "$path")
@@ -144,9 +144,9 @@ jobs:
           const fs = require('fs');
           const sourcePath = process.env.SOURCE_PATH || '';
           const bytes = fs.readFileSync('/tmp/referenced-file.bin');
-          fs.appendFileSync('/tmp/review-context.txt', '\\n--- Referenced source: ' + sourcePath + ' ---\\n');
+          fs.appendFileSync('/tmp/review-context.txt', '\n--- Referenced source: ' + sourcePath + ' ---\n');
           fs.appendFileSync('/tmp/review-context.txt', bytes.subarray(0, 12000));
-          fs.appendFileSync('/tmp/review-context.txt', Buffer.from('\\n'));
+          fs.appendFileSync('/tmp/review-context.txt', Buffer.from('\n'));
           NODE
             else
               echo "::warning::Unable to fetch referenced source file: $path"
