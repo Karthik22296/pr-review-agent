@@ -117,6 +117,18 @@ jobs:
             fi
           done < /tmp/changed-files.txt
 
+          # Add a bounded set of repository-local imports referenced by changed files.
+          node --input-type=module -e 'import fs from "node:fs"; import("./dist/context.js").then(({findReferencedFiles}) => { const context=fs.readFileSync("/tmp/review-context.txt","utf8"); const repoPaths=fs.readFileSync("/tmp/repo-files.txt","utf8").split(/\r?\n/).filter(Boolean); fs.writeFileSync("/tmp/referenced-files.txt", findReferencedFiles(context,repoPaths,20).join("\n")); })'
+          while IFS= read -r path; do
+            [ -z "$path" ] && continue
+            encoded=$(node -e 'console.log(encodeURIComponent(process.argv[1]))' "$path")
+            if content=$(gh api "repos/$REPOSITORY/contents/$encoded?ref=$HEAD_SHA" --jq '.content' 2>/dev/null | tr -d '\n' | base64 -d 2>/dev/null); then
+              printf '\n--- Referenced source: %s ---\n' "$path" >> /tmp/review-context.txt
+              printf '%s\n' "$content" | head -c 12000 >> /tmp/review-context.txt
+              printf '\n' >> /tmp/review-context.txt
+            fi
+          done < /tmp/referenced-files.txt
+
       - name: Collect existing CI results
         env:
           GH_TOKEN: ${{ github.token }}
