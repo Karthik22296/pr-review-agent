@@ -43,8 +43,7 @@ export function loadRepositoryRules(path = process.env.REPOSITORY_RULES_FILE ?? 
   let customRulesSeen = false;
 
   for (let index = 0; index < lines.length; index++) {
-    const raw = lines[index];
-    const line = raw.trim();
+    const line = lines[index].trim();
     if (!line || line.startsWith("#")) continue;
 
     if (inCustomRules) {
@@ -59,23 +58,18 @@ export function loadRepositoryRules(path = process.env.REPOSITORY_RULES_FILE ?? 
       inCustomRules = false;
     }
 
-    const customRulesPrefix = line.startsWith("custom_rules:")
-      ? "custom_rules:"
-      : line.startsWith("customRules:")
-        ? "customRules:"
-        : undefined;
-    if (customRulesPrefix) {
+    const customRulesMatch = line.match(/^(custom_rules|customRules)\s*:(.*)$/);
+    if (customRulesMatch) {
       if (customRulesSeen) throw new Error(`Duplicate custom_rules/customRules key in ${path}.`);
       customRulesSeen = true;
-      if (customRulesPrefix === "customRules:") {
+      if (customRulesMatch[1] === "customRules") {
         console.warn(`Deprecated configuration key "customRules" in ${path}; use "custom_rules" instead.`);
       }
 
-      const listValue = line.slice(customRulesPrefix.length).trim();
+      const listValue = customRulesMatch[2].trim();
       if (listValue === "") {
         inCustomRules = true;
       } else if (listValue === "[]") {
-        // Empty inline arrays are valid YAML and intentionally mean no custom rules.
         inCustomRules = false;
       } else {
         throw new Error(`Invalid custom rules value at ${path}:${index + 1}; use a YAML list or [].`);
@@ -93,17 +87,6 @@ export function loadRepositoryRules(path = process.env.REPOSITORY_RULES_FILE ?? 
         throw new Error(`Invalid enabled value at ${path}:${index + 1}; expected true or false.`);
       }
       enabled = value === "true";
-      continue;
-    }
-
-    if (key === "customRules") {
-      if (customRulesSeen) throw new Error(`Duplicate custom_rules/customRules key in ${path}.`);
-      customRulesSeen = true;
-      console.warn(`Deprecated configuration key "customRules" in ${path}; use "custom_rules" instead.`);
-      if (value !== "[]" && value !== "") {
-        throw new Error(`Invalid customRules value at ${path}:${index + 1}; expected a YAML list or [].`);
-      }
-      inCustomRules = false;
       continue;
     }
 
@@ -128,6 +111,6 @@ export function formatRepositoryRules(rules: RepositoryRules): string {
   if (!rules.enabled) return "";
   return [
     "Repository-specific review categories: " + rules.categories.join(", "),
-    rules.customRules.length ? "Repository-specific rules:\n- " + rules.customRules.join("\n- ") : ""
-  ].filter(Boolean).join("\n");
+    rules.customRules.length ? "Repository-specific rules:\\n- " + rules.customRules.join("\\n- ") : ""
+  ].filter(Boolean).join("\\n");
 }
