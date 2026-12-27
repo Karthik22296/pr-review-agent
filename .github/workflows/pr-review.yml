@@ -4,8 +4,18 @@ on:
   workflow_call:
     secrets:
       GEMINI_API_KEY:
-        required: true
+        required: false
+      OPENAI_API_KEY:
+        required: false
     inputs:
+      ai-provider:
+        required: false
+        type: string
+        default: gemini
+      openai-base-url:
+        required: false
+        type: string
+        default: https://api.openai.com/v1
       ai-model:
         required: false
         type: string
@@ -139,9 +149,11 @@ jobs:
       - name: Run AI review
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: ${{ inputs.openai-base-url }}
           REVIEW_CONTEXT_FILE: /tmp/review-context.txt
-          AI_PROVIDER: gemini
-          AI_MODEL: ${{ steps.triage.outputs.is_risky == 'true' && (inputs.ai-model-deep || 'auto') || (inputs.ai-model || 'auto') }}
+          AI_PROVIDER: ${{ inputs.ai-provider || 'gemini' }}
+          AI_MODEL: ${{ inputs.ai-provider == 'openai-compatible' && (inputs.ai-model || 'auto') || (steps.triage.outputs.is_risky == 'true' && (inputs.ai-model-deep || 'auto') || (inputs.ai-model || 'auto')) }}
           DEEP_REVIEW_MODE: ${{ steps.triage.outputs.is_risky }}
           TRIAGE_REASON: ${{ steps.triage.outputs.triage_reason }}
           REVIEW_OUTPUT_FILE: /tmp/review.json

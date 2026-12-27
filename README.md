@@ -22,7 +22,7 @@ A global, repository-agnostic AI-powered GitHub Pull Request reviewer built with
 - **CI / Static Checks Integration**: Aggregates conclusions from preceding or concurrent GitHub Actions check runs (linters, test suites, builds) to inform the review.
 - **Customizable Repository Rules**: Consuming repositories can supply `.github/pr-review.yml` to toggle categories, enable/disable reviews, or define project-specific coding guidelines.
 - **Automated PR Labels**: Automatically creates and applies the `ai-reviewed` label to pull requests once the review completes.
-- **Robust Provider Architecture**: Pluggable AI provider interface with Gemini integration, exponential backoff retries for transient 503/429 errors, and defensive JSON schema validation.
+- **Robust Provider Architecture**: Pluggable AI provider interface with Gemini model discovery/fallback and an OpenAI-compatible Chat Completions provider for OpenAI, NVIDIA, Groq, and compatible endpoints.
 
 ---
 
@@ -43,7 +43,7 @@ A global, repository-agnostic AI-powered GitHub Pull Request reviewer built with
                                 ↓
                         AI Provider Runner
      ├── Provider Registry (src/providers/registry.ts)
-     ├── Gemini Provider with exponential retries (src/providers/gemini.ts)
+     ├── Gemini Provider with model discovery and retries (src/providers/gemini.ts)\n     └── OpenAI-compatible Chat Completions provider (src/providers/openai-compatible.ts)
      └── Defensive schema validation with suggestions (src/validation.ts)
                                 ↓
                        Review Publication
@@ -73,10 +73,13 @@ jobs:
   review:
     uses: Karthik22296/pr-review-agent/.github/workflows/pr-review.yml@main
     with:
-      ai-model: gemini-3.8-flash # Used for normal, low-risk PRs
-      ai-model-deep: gemini-3.1-pro # Used for high-risk, complex PRs
+      ai-provider: gemini # or openai-compatible
+      ai-model: auto # For openai-compatible, set a concrete model name
+      ai-model-deep: auto # Gemini dynamic selection only
+      openai-base-url: https://api.openai.com/v1 # Optional; change for compatible providers
     secrets:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      # For ai-provider: openai-compatible, configure OPENAI_API_KEY instead.
 ```
 
 > **Note on Permissions**:
@@ -162,8 +165,8 @@ npm run build
 
 | Variable | Description |
 | :--- | :--- |
-| `GEMINI_API_KEY` | API key for Google Gemini provider |
-| `AI_PROVIDER` | Provider identifier (default: `gemini`) |
+| `GEMINI_API_KEY` | API key for Google Gemini provider (when `AI_PROVIDER=gemini`) |\n| `OPENAI_API_KEY` | API key for an OpenAI-compatible provider (when `AI_PROVIDER=openai-compatible`) |\n| `OPENAI_BASE_URL` | Optional API base URL, e.g. `https://api.openai.com/v1` or a compatible endpoint |
+| `AI_PROVIDER` | Provider identifier: `gemini` (default) or `openai-compatible` |
 | `AI_MODEL` | Model name (default: `gemini-3.8-flash`) |
 | `REVIEW_CONTEXT` | Raw string review context (or use `REVIEW_CONTEXT_FILE`) |
 | `REVIEW_CONTEXT_FILE` | Path to text file containing review context |

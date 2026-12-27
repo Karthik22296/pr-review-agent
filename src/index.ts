@@ -2,16 +2,24 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { loadConfig, loadRules } from "./config.js";
 import { createProvider } from "./providers/registry.js";
 import { runReview } from "./review.js";
-
 import { resolveGeminiModelCandidates } from "./models.js";
 
 async function main() {
   const config = loadConfig();
   const providerName = process.env.AI_PROVIDER ?? "gemini";
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = providerName === "gemini"
+    ? process.env.GEMINI_API_KEY
+    : providerName === "openai-compatible"
+      ? process.env.OPENAI_API_KEY
+      : undefined;
+
   if (!apiKey) {
-    console.warn("Notice: GEMINI_API_KEY is not configured in repository secrets. Skipping review execution.");
-    return;
+    const keyName = providerName === "gemini" ? "GEMINI_API_KEY" : "OPENAI_API_KEY";
+    throw new Error(`${keyName} is required when AI_PROVIDER=${providerName}`);
+  }
+
+  if (providerName === "openai-compatible" && (!config.model || config.model === "auto")) {
+    throw new Error("Set a concrete ai-model when AI_PROVIDER=openai-compatible; dynamic model discovery is currently Gemini-only.");
   }
 
   const isDeep = process.env.DEEP_REVIEW_MODE === "true";
@@ -21,7 +29,8 @@ async function main() {
 
   const provider = createProvider(providerName, {
     apiKey,
-    model: modelCandidates
+    model: modelCandidates,
+    baseUrl: process.env.OPENAI_BASE_URL
   });
 
   let context = process.env.REVIEW_CONTEXT_FILE
@@ -29,7 +38,7 @@ async function main() {
     : process.env.REVIEW_CONTEXT;
   if (!context) throw new Error("REVIEW_CONTEXT or REVIEW_CONTEXT_FILE is required");
 
-  if (process.env.DEEP_REVIEW_MODE === "true") {
+  if (isDeep) {
     console.warn("Notice: DEEP_REVIEW_MODE is enabled. Proceeding with deep analysis.");
     config.maxFindings = 15;
     config.minimumConfidence = 0.6;
@@ -45,7 +54,6 @@ async function main() {
     const outputFile = process.env.REVIEW_OUTPUT_FILE;
 
     if (outputFile) {
-      // Keep machine-readable review data separate from console diagnostics.
       writeFileSync(outputFile, output, "utf8");
     } else {
       process.stdout.write(output);
