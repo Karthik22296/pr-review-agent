@@ -58,6 +58,9 @@ jobs:
       - name: Build agent
         run: npm run build
 
+      - name: Test context enrichment
+        run: node --test dist/context.test.js
+
       - name: Build review context
         id: context
         env:
