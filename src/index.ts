@@ -3,29 +3,7 @@ import { loadConfig, loadRules } from "./config.js";
 import { createProvider } from "./providers/registry.js";
 import { runReview } from "./review.js";
 import { resolveGeminiModelCandidates } from "./models.js";
-
-interface ProviderFailure extends Error {
-  status?: number;
-  code?: string;
-  cause?: unknown;
-}
-
-function isProviderUnavailable(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const failure = error as ProviderFailure;
-  const cause = failure.cause && typeof failure.cause === "object"
-    ? failure.cause as { message?: string; code?: string; name?: string }
-    : undefined;
-  const status = Number(failure.status);
-  if ([408, 425, 429, 500, 502, 503, 504, 529].includes(status)) return true;
-  if (failure.name === "AbortError" || failure.name === "TimeoutError" ||
-      cause?.name === "AbortError" || cause?.name === "TimeoutError") return true;
-
-  const detail = [failure.message ?? "", failure.code ?? "", cause?.message ?? "", cause?.code ?? ""].join(" ");
-  if (/\b(?:429|500|502|503|504|529)\b/.test(detail)) return true;
-  if (/model (?:not found|unavailable|deprecated|has been removed|is not supported)/i.test(detail)) return true;
-  return /timed?\s*out|timeout|fetch failed|network error|temporarily unavailable|ECONNRESET|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|ETIMEDOUT|socket hang up/i.test(detail);
-}
+import { isProviderUnavailable, type ProviderFailure } from "./provider-errors.js";
 
 function writeUnavailableMarker(provider: string, reason: string, error?: unknown): void {
   const unavailableFile = process.env.REVIEW_UNAVAILABLE_FILE ?? "/tmp/review-unavailable.json";
@@ -74,8 +52,8 @@ async function main(): Promise<void> {
     config.maxFindings = 15;
     config.minimumConfidence = 0.6;
     if (process.env.TRIAGE_REASON) {
-      context += "\n\n=== DEEP REVIEW DIRECTIVE ===\nThis PR was flagged as HIGH RISK because: " +
-        process.env.TRIAGE_REASON + "\nPerform a deep, thorough security and logic review.\n";
+      context += "\\n\\n=== DEEP REVIEW DIRECTIVE ===\\nThis PR was flagged as HIGH RISK because: " +
+        process.env.TRIAGE_REASON + "\\nPerform a deep, thorough security and logic review.\\n";
     }
   }
 
