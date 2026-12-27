@@ -32,6 +32,16 @@ export function validateReview(result: ReviewResult, maxFindings: number, minimu
   const rawRisk = typeof result.riskLevel === "string" ? result.riskLevel.toLowerCase() : "low";
   const riskLevel = (validRiskLevels.has(rawRisk) ? rawRisk : "low") as "low" | "medium" | "high";
   const riskReason = typeof result.riskReason === "string" ? result.riskReason.trim() : "";
+  const validMergeRecommendations = new Set(["ready", "not_ready", "needs_human_review"]);
+  const rawMergeRecommendation = typeof result.mergeRecommendation === "string"
+    ? result.mergeRecommendation.toLowerCase()
+    : "needs_human_review";
+  const hasBlockingFinding = (result.findings ?? []).some(
+    finding => finding && ["critical", "high", "medium"].includes(finding.severity)
+  );
+  const mergeRecommendation = hasBlockingFinding
+    ? "not_ready"
+    : (validMergeRecommendations.has(rawMergeRecommendation) ? rawMergeRecommendation : "needs_human_review");
 
   const fileWalkthrough: FileWalkthrough[] = [];
   if (Array.isArray(result.fileWalkthrough)) {
@@ -50,6 +60,7 @@ export function validateReview(result: ReviewResult, maxFindings: number, minimu
     summary: typeof result.summary === "string" ? result.summary.trim() : "No summary provided.",
     riskLevel,
     riskReason: riskReason || undefined,
+    mergeRecommendation,
     fileWalkthrough: fileWalkthrough.length > 0 ? fileWalkthrough : undefined,
     findings,
     tests: Array.isArray(result.tests) ? result.tests.filter(t => typeof t === "string").slice(0, 20) : []
