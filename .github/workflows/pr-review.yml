@@ -144,7 +144,8 @@ jobs:
           AI_MODEL: ${{ steps.triage.outputs.is_risky == 'true' && (inputs.ai-model-deep || 'auto') || (inputs.ai-model || 'auto') }}
           DEEP_REVIEW_MODE: ${{ steps.triage.outputs.is_risky }}
           TRIAGE_REASON: ${{ steps.triage.outputs.triage_reason }}
-        run: node dist/index.js > /tmp/review.json
+          REVIEW_OUTPUT_FILE: /tmp/review.json
+        run: node dist/index.js
 
       - name: Publish review
         env:
