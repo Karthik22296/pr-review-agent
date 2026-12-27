@@ -32,7 +32,8 @@ export class OpenAICompatibleProvider implements ReviewProvider {
       throw new Error("OPENAI_BASE_URL must use HTTPS; HTTP is allowed only for localhost or loopback testing.");
     }
 
-    const basePath = parsedBaseUrl.pathname.replace(new RegExp("/+$"), "");
+    let basePath = parsedBaseUrl.pathname;
+    while (basePath.endsWith("/")) basePath = basePath.slice(0, -1);
     this.endpoint = parsedBaseUrl.origin + basePath + "/chat/completions";
   }
 
