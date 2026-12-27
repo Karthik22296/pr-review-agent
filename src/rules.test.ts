@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -26,8 +26,13 @@ test("custom_rules: [] is accepted as an empty list", () => {
 
 test("legacy customRules block remains supported", () => {
   withConfig("customRules:\n  - \"Keep functions small.\"\n", path => {
-    const rules = loadRepositoryRules(path);
-    assert.deepEqual(rules.customRules, ["Keep functions small."]);
+    assert.deepEqual(loadRepositoryRules(path).customRules, ["Keep functions small."]);
+  });
+});
+
+test("legacy customRules key allows whitespace before colon and parses block values", () => {
+  withConfig("customRules :\n  - \"Keep helpers typed.\"\n", path => {
+    assert.deepEqual(loadRepositoryRules(path).customRules, ["Keep helpers typed."]);
   });
 });
 
@@ -46,7 +51,5 @@ test("explicitly disabled categories are preserved even when every category is d
 });
 
 test("formatRepositoryRules honours enabled=false", () => {
-  const rules = loadRepositoryRules;
   assert.equal(formatRepositoryRules({ enabled: false, categories: [], customRules: [] }), "");
-  assert.equal(typeof rules, "function");
 });
