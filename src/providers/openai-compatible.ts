@@ -15,14 +15,14 @@ export class OpenAICompatibleProvider implements ReviewProvider {
   ) {
     if (!apiKey) throw new Error("OPENAI_API_KEY is required for the openai-compatible provider");
     if (!model) throw new Error("AI_MODEL is required for the openai-compatible provider");
-    this.endpoint = `${baseUrl.replace(/\\/+$/, "")}/chat/completions`;
+    this.endpoint = baseUrl.replace(/\/+$/, "") + "/chat/completions";
   }
 
   async review(input: { system: string; context: string }): Promise<string> {
     const response = await fetch(this.endpoint, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${this.apiKey}`,
+        Authorization: "Bearer " + this.apiKey,
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
@@ -30,7 +30,7 @@ export class OpenAICompatibleProvider implements ReviewProvider {
         temperature: 0.1,
         messages: [
           { role: "system", content: input.system },
-          { role: "user", content: `Repository/PR context:\n${input.context}` }
+          { role: "user", content: "Repository/PR context:\n" + input.context }
         ]
       })
     });
@@ -40,13 +40,13 @@ export class OpenAICompatibleProvider implements ReviewProvider {
     try {
       payload = JSON.parse(raw) as ChatCompletionResponse;
     } catch {
-      const error = new Error(`OpenAI-compatible provider returned non-JSON response (HTTP ${response.status}).`) as Error & { status?: number };
+      const error = new Error("OpenAI-compatible provider returned non-JSON response (HTTP " + response.status + ").") as Error & { status?: number };
       error.status = response.status;
       throw error;
     }
 
     if (!response.ok) {
-      const error = new Error(payload.error?.message || `OpenAI-compatible provider request failed (HTTP ${response.status}).`) as Error & { status?: number };
+      const error = new Error(payload.error?.message || "OpenAI-compatible provider request failed (HTTP " + response.status + ").") as Error & { status?: number };
       error.status = response.status;
       throw error;
     }
