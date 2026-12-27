@@ -21,7 +21,7 @@ A global, repository-agnostic AI-powered GitHub Pull Request reviewer built with
 - **Source Context Enrichment**: Fetches complete source content for modified files to provide the AI model with surrounding context beyond the raw diff.
 - **CI / Static Checks Integration**: Aggregates conclusions from preceding or concurrent GitHub Actions check runs (linters, test suites, builds) to inform the review.
 - **Customizable Repository Rules**: Consuming repositories can supply `.github/pr-review.yml` to toggle categories, enable/disable reviews, or define project-specific coding guidelines.
-- **Automated PR Labels**: Automatically creates and applies the `ai-reviewed` label to pull requests once the review completes.
+- **Automated PR Labels**: Applies `ai-reviewed` after a completed review, a yellow `ai-review-unavailable` label when the model provider is unavailable, and `ai-merge-ready` only when the AI recommends ready and all detected CI checks have passed.
 - **Robust Provider Architecture**: Pluggable AI provider interface with Gemini model discovery/fallback and an OpenAI-compatible Chat Completions provider for OpenAI, NVIDIA, Groq, and compatible endpoints.
 
 ---
@@ -126,13 +126,16 @@ custom_rules:
    - **Changes Walkthrough**: A markdown table summarizing changes made to each file.
    - **Findings**: Categorized issues with severity tags and remediation notes.
    - **Recommended Tests**: Suggestions for missing test cases.
+   - **Merge Recommendation**: Adds an AI-only “Looks good to me” note when the model recommends ready and all detected CI checks pass; this is not a formal GitHub approval.
    - **Sidebar**: The agent appears as an official reviewer with a `Commented` review badge.
 2. **1-Click Inline Diff Comments**:
    - High-confidence findings anchored to specific diff lines.
    - Includes interactive GitHub ```` ```suggestion ```` blocks allowing 1-click commits of proposed fixes.
    - Deterministic SHA-256 fingerprint comments prevent duplicates across incremental PR pushes.
 3. **Labels**:
-   - Automatically tags pull requests with `ai-reviewed`.
+   - `ai-reviewed` means the review completed.
+   - `ai-review-unavailable` is yellow and means the model could not run; the quality-gate status remains pending (yellow).
+   - `ai-merge-ready` means the AI recommends ready and all detected CI checks passed; human approval is still required.
 
 ---
 
