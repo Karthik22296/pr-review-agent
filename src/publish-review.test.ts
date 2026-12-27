@@ -32,7 +32,7 @@ test("renders severity labels and native GitHub suggestion blocks", () => {
     }]
   });
   assert.match(markdown, /HIGH — Missing null guard/);
-  assert.match(markdown, /\`\`\`suggestion/);
+  assert.ok(markdown.includes("```suggestion"));
   assert.match(markdown, /if \(value == null\) return;/);
 });
 
