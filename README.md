@@ -159,6 +159,9 @@ npm ci
 
 # Compile TypeScript
 npm run build
+
+# Run unit tests
+npm test
 ```
 
 ### Environment Variables
