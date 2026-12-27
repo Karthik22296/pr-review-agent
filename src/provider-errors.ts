@@ -28,6 +28,12 @@ export function isProviderUnavailable(error: unknown): boolean {
   const hasDescribedStatus = /\b(408|425|429|500|502|503|504|529)\s+(?:too many requests|internal server error|bad gateway|service unavailable|gateway timeout|network authentication required)\b/i.test(detail);
   if (hasHttpStatus || hasDescribedStatus) return true;
 
-  if (/model (?:not found|unavailable|deprecated|has been removed|is not supported)/i.test(detail)) return true;
+  // Some model APIs return 404 for retired model IDs even when model discovery
+  // still lists them. Treat explicit model availability failures as provider
+  // unavailability, but do not classify unrelated 404 responses this way.
+  if (/\bmodel\b[\s\S]{0,200}\b(?:not found|not available|no longer available|unavailable|deprecated|has been removed|is not supported)\b/i.test(detail)) {
+    return true;
+  }
+
   return /timed?\s*out|timeout|fetch failed|network error|temporarily unavailable|ECONNRESET|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|ETIMEDOUT|socket hang up/i.test(detail);
 }
