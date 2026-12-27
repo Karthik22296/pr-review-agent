@@ -47,12 +47,12 @@ test("ignores path traversal and extensionless secret/config files", () => {
   const context = sourceContext([
     "--- Source: src/app.ts ---",
     'import "../../secret";',
-    'import "../.env";',
-    'import "../credentials";',
+    'import "./.env";',
+    'import "./credentials";',
     ""
   ].join("\n"));
   assert.deepEqual(
-    findReferencedFiles(context, ["secret.ts", ".env", "credentials", "credentials.ts"]),
+    findReferencedFiles(context, ["secret.ts", "src/.env", "src/credentials"]),
     []
   );
 });
