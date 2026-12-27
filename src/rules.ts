@@ -59,10 +59,16 @@ export function loadRepositoryRules(path = process.env.REPOSITORY_RULES_FILE ?? 
       inCustomRules = false;
     }
 
-    if (line === "custom_rules:") {
-      if (customRulesSeen) throw new Error(`Duplicate custom_rules key in ${path}.`);
+    const isCustomRulesKey = line === "custom_rules:" || line === "customRules:";
+    const isEmptyCustomRulesArray = /^custom_rules\\s*:\\s*\\[\\s*\\]$/.test(line) ||
+      /^customRules\\s*:\\s*\\[\\s*\\]$/.test(line);
+    if (isCustomRulesKey || isEmptyCustomRulesArray) {
+      if (customRulesSeen) throw new Error(`Duplicate custom_rules/customRules key in ${path}.`);
       customRulesSeen = true;
-      inCustomRules = true;
+      if (line.startsWith("customRules")) {
+        console.warn(`Deprecated configuration key "customRules" in ${path}; use "custom_rules" instead.`);
+      }
+      inCustomRules = isCustomRulesKey;
       continue;
     }
 
@@ -79,8 +85,20 @@ export function loadRepositoryRules(path = process.env.REPOSITORY_RULES_FILE ?? 
       continue;
     }
 
+    if (key === "customRules") {
+      if (customRulesSeen) throw new Error(`Duplicate custom_rules/customRules key in ${path}.`);
+      customRulesSeen = true;
+      console.warn(`Deprecated configuration key "customRules" in ${path}; use "custom_rules" instead.`);
+      if (value !== "[]" && value !== "") {
+        throw new Error(`Invalid customRules value at ${path}:${index + 1}; expected a YAML list or [].`);
+      }
+      inCustomRules = false;
+      continue;
+    }
+
     if (!categories.has(key)) {
-      throw new Error(`Unknown repository review setting "${key}" at ${path}:${index + 1}.`);
+      console.warn(`Unknown repository review setting "${key}" at ${path}:${index + 1}; ignoring it for backward compatibility.`);
+      continue;
     }
     if (value !== "true" && value !== "false") {
       throw new Error(`Invalid value for "${key}" at ${path}:${index + 1}; expected true or false.`);
