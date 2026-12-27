@@ -1,4 +1,5 @@
 import { posix } from "node:path";
+import { isIgnoredFile } from "./filter.js";
 
 export interface SourceFileContext {
   path: string;
@@ -48,18 +49,29 @@ export function findReferencedFiles(
   const limit = Math.floor(maxFiles);
   if (!Number.isFinite(maxFiles) || limit <= 0) return [];
 
-  const available = new Set(repositoryPaths.map(path => path.trim()).filter(Boolean));
-  const alreadyIncluded = new Set(sourceFiles.map(file => file.path));
+  const validSourceFiles = Array.isArray(sourceFiles)
+    ? sourceFiles.filter((file): file is SourceFileContext =>
+        Boolean(file) &&
+        typeof file === "object" &&
+        typeof file.path === "string" &&
+        typeof file.content === "string")
+    : [];
+  const validRepositoryPaths = Array.isArray(repositoryPaths)
+    ? repositoryPaths.filter((path): path is string => typeof path === "string")
+      .map(path => path.trim())
+      .filter(Boolean)
+    : [];
+
+  const available = new Set(validRepositoryPaths);
+  const alreadyIncluded = new Set(validSourceFiles.map(file => file.path));
   const discovered: string[] = [];
   const importPattern = /\b(?:from\s*|(?:import|require)\s*\(?\s*)["'](\.{1,2}\/[^"']+)["']/g;
 
-  for (const file of sourceFiles) {
-    if (!file || typeof file.path !== "string" || typeof file.content !== "string") continue;
-
+  for (const file of validSourceFiles) {
     for (const match of file.content.matchAll(importPattern)) {
       // Bundlers permit query/hash suffixes in module specifiers (e.g. ?raw).
       // Resolve the underlying repository path while still applying the
-      // explicit source-extension allowlist below.
+      // explicit source-extension and generated/vendor path allowlists.
       const specifier = match[1].split(/[?#]/, 1)[0];
       if (!specifier) continue;
       const base = posix.normalize(posix.join(posix.dirname(file.path), specifier));
@@ -68,6 +80,7 @@ export function findReferencedFiles(
       for (const candidate of candidatePaths(base)) {
         if (!available.has(candidate) || alreadyIncluded.has(candidate) || discovered.includes(candidate)) continue;
         if (!allowedExtensions.has(posix.extname(candidate).toLowerCase())) continue;
+        if (isIgnoredFile(candidate)) continue;
         discovered.push(candidate);
         break;
       }
