@@ -73,10 +73,13 @@ jobs:
   review:
     uses: Karthik22296/pr-review-agent/.github/workflows/pr-review.yml@main
     with:
-      ai-model: gemini-3.8-flash # Used for normal, low-risk PRs
-      ai-model-deep: gemini-3.1-pro # Used for high-risk, complex PRs
+      ai-provider: gemini # or openai-compatible
+      ai-model: auto # For openai-compatible, set a concrete model name
+      ai-model-deep: auto # Gemini dynamic selection only
+      openai-base-url: https://api.openai.com/v1 # Optional; change for compatible providers
     secrets:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      # For ai-provider: openai-compatible, configure OPENAI_API_KEY instead.
 ```
 
 > **Note on Permissions**:
