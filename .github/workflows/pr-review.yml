@@ -58,6 +58,9 @@ jobs:
       - name: Build agent
         run: npm run build
 
+      - name: Run unit tests
+        run: node --test dist/rules.test.js dist/providers/openai-compatible.test.js dist/validation.test.js dist/provider-errors.test.js dist/deep-review-context.test.js
+
       - name: Build review context
         id: context
         env:
@@ -123,11 +126,29 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          {
-            echo
-            echo "Existing CI/check results:"
-            gh api "repos/$REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" --jq '.check_runs[] | select(.conclusion != null and .name != "Initial AI review") | "- " + .name + ": " + .conclusion' || echo "- (check-runs unavailable)"
-          } >> /tmp/review-context.txt
+          if ! gh api "repos/$REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" > /tmp/check-runs.json; then
+            echo '{"check_runs":[]}' > /tmp/check-runs.json
+          fi
+          node - <<'NODE' >> /tmp/review-context.txt
+          const fs = require('fs');
+          const payload = JSON.parse(fs.readFileSync('/tmp/check-runs.json', 'utf8'));
+          const runs = (payload.check_runs || []).filter(run =>
+            !['Initial AI review', 'AI PR Review'].includes(run.name)
+          );
+          const allSuccessful = runs.length > 0 && runs.every(run =>
+            run.status === 'completed' && run.conclusion === 'success'
+          );
+          fs.writeFileSync('/tmp/ci-ready.txt', allSuccessful ? 'true' : 'false');
+          console.log('');
+          console.log('Existing CI/check results:');
+          if (runs.length === 0) {
+            console.log('- No external check runs found. CI readiness is unknown; do not mark merge-ready.');
+          } else {
+            for (const run of runs) {
+              console.log('- ' + run.name + ': ' + (run.status === 'completed' ? run.conclusion : 'pending'));
+            }
+          }
+          NODE
 
       - name: Prepare repository rules
         env:
@@ -150,13 +171,14 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_BASE_URL: ${{ inputs.openai-base-url }}
+          OPENAI_BASE_URL: ${{ inputs.openai-base-url || 'https://api.openai.com/v1' }}
           REVIEW_CONTEXT_FILE: /tmp/review-context.txt
           AI_PROVIDER: ${{ inputs.ai-provider || 'gemini' }}
           AI_MODEL: ${{ inputs.ai-provider == 'openai-compatible' && (inputs.ai-model || 'auto') || (steps.triage.outputs.is_risky == 'true' && (inputs.ai-model-deep || 'auto') || (inputs.ai-model || 'auto')) }}
           DEEP_REVIEW_MODE: ${{ steps.triage.outputs.is_risky }}
           TRIAGE_REASON: ${{ steps.triage.outputs.triage_reason }}
           REVIEW_OUTPUT_FILE: /tmp/review.json
+          REVIEW_UNAVAILABLE_FILE: /tmp/review-unavailable.json
         run: node dist/index.js
 
       - name: Publish review
@@ -164,29 +186,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          if [ ! -s /tmp/review.json ]; then
+            echo "No completed AI review output; see the AI review availability label/status."
+            exit 0
+          fi
           node - <<'NODE'
           const fs = require('fs');
-          if (!fs.existsSync('/tmp/review.json') || fs.statSync('/tmp/review.json').size === 0) {
-            console.log('No review output generated (rate-limited by AI provider or GEMINI_API_KEY missing). Skipping comment publication.');
-            process.exit(0);
-          }
           const r = JSON.parse(fs.readFileSync('/tmp/review.json', 'utf8'));
+          const ciReady = fs.existsSync('/tmp/ci-ready.txt') &&
+            fs.readFileSync('/tmp/ci-ready.txt', 'utf8').trim() === 'true';
+          const blocking = (r.findings || []).some(f =>
+            ['critical', 'high', 'medium'].includes(f.severity)
+          );
+          const aiMergeReady = r.mergeRecommendation === 'ready' && ciReady && !blocking;
 
           const riskBadge = {
             low: '🟢 **Risk Level: Low**',
             medium: '🟡 **Risk Level: Medium**',
             high: '🔴 **Risk Level: High**'
           }[r.riskLevel || 'low'] || '🟢 **Risk Level: Low**';
-
-          const riskSection = r.riskReason
-            ? `${riskBadge} — *${r.riskReason}*`
-            : riskBadge;
+          const riskSection = r.riskReason ? riskBadge + ' — *' + r.riskReason + '*' : riskBadge;
 
           let walkthroughSection = '';
           if (Array.isArray(r.fileWalkthrough) && r.fileWalkthrough.length > 0) {
-            const rows = r.fileWalkthrough.map(f => `| \`${f.path}\` | ${f.summary} |`).join('\n');
-            walkthroughSection = `### 📋 Changes Walkthrough\n| File | Summary |\n| :--- | :--- |\n${rows}`;
+            const rows = r.fileWalkthrough.map(f => '| `' + f.path + '` | ' + f.summary + ' |').join('\n');
+            walkthroughSection = '### 📋 Changes Walkthrough\n| File | Summary |\n| :--- | :--- |\n' + rows;
           }
 
           const severityMap = {
@@ -197,44 +223,59 @@ jobs:
             good: '✅ GOOD'
           };
           const findings = (r.findings || []).map(f => {
-            const suggestion = f.suggestion ? `\n\n\`\`\`suggestion\n${f.suggestion}\n\`\`\`` : '';
-            const sev = severityMap[f.severity] || f.severity.toUpperCase();
-            return `- **${sev} — ${f.title}** (${f.category})\n  ${f.body}${suggestion}`;
+            const suggestion = f.suggestion ? '\n\n```suggestion\n' + f.suggestion + '\n```' : '';
+            const sev = severityMap[f.severity] || String(f.severity || '').toUpperCase();
+            return '- **' + sev + ' — ' + f.title + '** (' + f.category + ')\n  ' + f.body + suggestion;
           }).join('\n\n');
+          const tests = (r.tests || []).map(t => '- ' + t).join('\n');
 
-          const tests = (r.tests || []).map(t => `- ${t}`).join('\n');
-
+          const marker = '<!-- pr-review-agent-reviewed-commit:' + process.env.HEAD_SHA + ' -->';
           const bodyParts = [
+            marker,
+            '',
             '## 🤖 Initial PR Review',
             '',
             riskSection,
-            '',
-            '### Summary',
-            r.summary || 'No summary provided.',
             ''
           ];
-
-          if (walkthroughSection) {
-            bodyParts.push(walkthroughSection, '');
+          if (aiMergeReady) {
+            bodyParts.push(
+              '### ✅ Looks good to me (AI review)',
+              'No blocking findings were identified and all detected CI checks passed.',
+              'This is an AI recommendation, not a formal GitHub approval or a replacement for required human review.',
+              ''
+            );
           }
-
+          bodyParts.push('### Summary', r.summary || 'No summary provided.', '');
+          if (walkthroughSection) bodyParts.push(walkthroughSection, '');
           bodyParts.push(
             findings ? '### 🔍 Findings\n\n' + findings : '### 🔍 Findings\n\nNo high-confidence issues identified.',
             ''
           );
-
-          if (tests) {
-            bodyParts.push('### 🧪 Recommended Tests\n\n' + tests, '');
-          }
-
-          bodyParts.push(
-            '> Informational review generated by the global PR Review Agent. Human review remains authoritative.'
-          );
+          if (tests) bodyParts.push('### 🧪 Recommended Tests\n\n' + tests, '');
+          bodyParts.push('> Informational review generated by the global PR Review Agent. Human review remains authoritative.');
 
           fs.writeFileSync('/tmp/review.md', bodyParts.join('\n'));
           NODE
-          if [ -f /tmp/review.md ]; then
-            gh pr review "$PR_NUMBER" --repo "$REPOSITORY" --comment --body-file /tmp/review.md || gh pr comment "$PR_NUMBER" --repo "$REPOSITORY" --body-file /tmp/review.md
+
+          MARKER="<!-- pr-review-agent-reviewed-commit:$HEAD_SHA -->"
+          LOOKUP_OK=true
+          if ! gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments" --paginate --jq '.[] | select(.user.login == "github-actions[bot]") | .body // empty' > /tmp/agent-issue-comments.txt; then
+            echo "::warning::Unable to inspect existing bot issue comments; summary publication is skipped to prevent duplicate posts."
+            LOOKUP_OK=false
+          fi
+          if [ "$LOOKUP_OK" = true ] && ! gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/reviews" --paginate --jq '.[] | select(.user.login == "github-actions[bot]") | .body // empty' > /tmp/agent-pr-reviews.txt; then
+            echo "::warning::Unable to inspect existing bot PR reviews; summary publication is skipped to prevent duplicate posts."
+            LOOKUP_OK=false
+          fi
+
+          if [ "$LOOKUP_OK" = true ]; then
+            if grep -F -- "$MARKER" /tmp/agent-issue-comments.txt >/dev/null ||
+               grep -F -- "$MARKER" /tmp/agent-pr-reviews.txt >/dev/null; then
+              echo "A review summary for commit $HEAD_SHA already exists; skipping duplicate publication."
+            else
+              gh pr review "$PR_NUMBER" --repo "$REPOSITORY" --comment --body-file /tmp/review.md || gh pr comment "$PR_NUMBER" --repo "$REPOSITORY" --body-file /tmp/review.md
+            fi
           fi
 
       - name: Publish inline comments
@@ -252,6 +293,7 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          REVIEW_UNAVAILABLE_FILE: /tmp/review-unavailable.json
         run: node dist/status.js
 
       - name: Add PR labels
@@ -260,6 +302,54 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          gh label create "ai-review-unavailable" --repo "$REPOSITORY" --color "FBCA04" --description "AI review could not run because the model provider was unavailable" 2>/dev/null || true
           gh label create "ai-reviewed" --repo "$REPOSITORY" --color "0E8A16" --description "Reviewed by AI PR Review Agent" 2>/dev/null || true
-          gh pr edit "$PR_NUMBER" --repo "$REPOSITORY" --add-label "ai-reviewed" 2>/dev/null || true
+          gh label create "ai-merge-ready" --repo "$REPOSITORY" --color "0E8A16" --description "AI review found no blocking issues and detected CI checks passed; human approval is still required" 2>/dev/null || true
+
+          if [ -s /tmp/review-unavailable.json ]; then
+            gh pr edit "$PR_NUMBER" --repo "$REPOSITORY" --add-label "ai-review-unavailable" 2>/dev/null || true
+            gh pr edit "$PR_NUMBER" --repo "$REPOSITORY" --remove-label "ai-reviewed" --remove-label "ai-merge-ready" 2>/dev/null || true
+            echo "::warning::AI review is unavailable; the quality-gate status remains pending (yellow)."
+
+            node - "$HEAD_SHA" <<'NODE'
+          const fs = require('fs');
+          const info = JSON.parse(fs.readFileSync('/tmp/review-unavailable.json', 'utf8'));
+          const reason = String(info.reason || 'The model provider is temporarily unavailable.')
+            .replace(/[\r\n]+/g, ' ')
+            .slice(0, 300);
+          const marker = '<!-- pr-review-agent-unavailable:' + process.argv[2] + ' -->';
+          fs.writeFileSync('/tmp/review-unavailable.md', [
+            marker,
+            '',
+            '## ⚠️ AI review temporarily unavailable',
+            '',
+            'The PR review could not be completed because the **' + String(info.provider || 'AI') + '** model provider was unavailable.',
+            '',
+            reason,
+            '',
+            'The review has not been approved or marked merge-ready. Rerun the workflow after the provider recovers.'
+          ].join('\n'));
+          NODE
+
+            if gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments" --paginate --jq '.[] | select(.user.login == "github-actions[bot]") | .body // empty' > /tmp/agent-unavailable-comments.txt; then
+              MARKER="<!-- pr-review-agent-unavailable:$HEAD_SHA -->"
+              if ! grep -F -- "$MARKER" /tmp/agent-unavailable-comments.txt >/dev/null; then
+                gh pr comment "$PR_NUMBER" --repo "$REPOSITORY" --body-file /tmp/review-unavailable.md
+              fi
+            else
+              echo "::warning::Unable to check for an existing provider-unavailable notice."
+            fi
+          elif [ -s /tmp/review.json ]; then
+            gh pr edit "$PR_NUMBER" --repo "$REPOSITORY" --add-label "ai-reviewed" 2>/dev/null || true
+            gh pr edit "$PR_NUMBER" --repo "$REPOSITORY" --remove-label "ai-review-unavailable" 2>/dev/null || true
+            if [ -s /tmp/ci-ready.txt ] && grep -qx "true" /tmp/ci-ready.txt &&
+               node -e 'const r=require("/tmp/review.json"); const blocking=(r.findings||[]).some(f=>["critical","high","medium"].includes(f.severity)); process.exit(r.mergeRecommendation==="ready" && !blocking ? 0 : 1)'; then
+              gh pr edit "$PR_NUMBER" --repo "$REPOSITORY" --add-label "ai-merge-ready" 2>/dev/null || true
+            else
+              gh pr edit "$PR_NUMBER" --repo "$REPOSITORY" --remove-label "ai-merge-ready" 2>/dev/null || true
+            fi
+          else
+            gh pr edit "$PR_NUMBER" --repo "$REPOSITORY" --remove-label "ai-reviewed" --remove-label "ai-merge-ready" --remove-label "ai-review-unavailable" 2>/dev/null || true
+          fi

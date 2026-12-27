@@ -1,64 +1,62 @@
 import { existsSync, readFileSync } from "node:fs";
 
-interface Finding {
-  severity: "critical" | "high" | "medium" | "low" | "good";
-  title: string;
-}
+interface Finding { severity: "critical" | "high" | "medium" | "low" | "good"; title: string; }
+interface ReviewResult { findings?: Finding[]; }
+interface UnavailableResult { provider?: string; reason?: string; }
 
-interface ReviewResult {
-  findings?: Finding[];
-  riskLevel?: string;
-}
-
-async function main() {
+async function main(): Promise<void> {
   const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
   const repository = process.env.GITHUB_REPOSITORY || process.env.REPOSITORY;
   const commitSha = process.env.HEAD_SHA || process.env.COMMIT_SHA;
   const prNumber = process.env.PR_NUMBER;
-
   if (!token || !repository || !commitSha) {
     console.warn("Notice: Incomplete environment for status check; skipping commit status publication.");
     return;
   }
 
   const reviewFile = process.env.REVIEW_FILE ?? "/tmp/review.json";
-  if (!existsSync(reviewFile)) {
-    console.warn("Notice: No review.json found; skipping commit status publication.");
-    return;
-  }
-
-  let review: ReviewResult;
-  try {
-    const raw = readFileSync(reviewFile, "utf8").trim();
-    if (!raw) return;
-    review = JSON.parse(raw);
-  } catch (err) {
-    console.warn("Notice: Failed to parse review.json for status check:", err);
-    return;
-  }
-
-  const findings = review.findings ?? [];
-  const criticalFindings = findings.filter(f => f.severity === "critical");
-  const hasCritical = criticalFindings.length > 0;
-
-  const state = hasCritical ? "failure" : "success";
-  const description = hasCritical
-    ? `🔴 ${criticalFindings.length} critical issue(s) found - must fix before merge`
-    : findings.length === 0
-      ? "✅ Quality Gate passed - No issues identified"
-      : `✅ Quality Gate passed (${findings.length} non-blocking observations)`;
-
+  const unavailableFile = process.env.REVIEW_UNAVAILABLE_FILE ?? "/tmp/review-unavailable.json";
   const targetUrl = prNumber
-    ? `https://github.com/${repository}/pull/${prNumber}`
-    : `https://github.com/${repository}/commit/${commitSha}`;
+    ? "https://github.com/" + repository + "/pull/" + prNumber
+    : "https://github.com/" + repository + "/commit/" + commitSha;
 
-  console.log(`Setting commit status on ${commitSha.slice(0, 7)}: state=${state}, description="${description}"`);
+  let state: "pending" | "success" | "failure";
+  let description: string;
+  if (existsSync(unavailableFile)) {
+    let unavailable: UnavailableResult = {};
+    try { unavailable = JSON.parse(readFileSync(unavailableFile, "utf8")) as UnavailableResult; }
+    catch { unavailable = {}; }
+    const reason = (unavailable.reason || "AI provider unavailable").replace(/[\r\n]+/g, " ").slice(0, 75);
+    state = "pending";
+    description = "🟡 AI review unavailable (" + (unavailable.provider || "provider") + "). " + reason;
+  } else {
+    if (!existsSync(reviewFile)) {
+      console.warn("Notice: No review.json found; skipping commit status publication.");
+      return;
+    }
+    let review: ReviewResult;
+    try {
+      const raw = readFileSync(reviewFile, "utf8").trim();
+      if (!raw) return;
+      review = JSON.parse(raw) as ReviewResult;
+    } catch (err) {
+      console.warn("Notice: Failed to parse review.json for status check:", err);
+      return;
+    }
+    const critical = (review.findings ?? []).filter(f => f.severity === "critical");
+    state = critical.length > 0 ? "failure" : "success";
+    description = critical.length > 0
+      ? "🔴 " + critical.length + " critical issue(s) found - must fix before merge"
+      : (review.findings ?? []).length === 0
+        ? "✅ AI quality gate passed - no issues identified"
+        : "✅ AI quality gate passed (" + review.findings!.length + " observations)";
+  }
 
-  const response = await fetch(`https://api.github.com/repos/${repository}/statuses/${commitSha}`, {
+  const response = await fetch("https://api.github.com/repos/" + repository + "/statuses/" + commitSha, {
     method: "POST",
     headers: {
-      "Authorization": `Bearer ${token}`,
-      "Accept": "application/vnd.github+json",
+      Authorization: "Bearer " + token,
+      Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
       "Content-Type": "application/json"
     },
@@ -69,16 +67,11 @@ async function main() {
       context: "AI Review / Quality Gate"
     })
   });
-
   if (!response.ok) {
-    const errorText = await response.text();
-    console.warn(`Failed to set commit status (${response.status}): ${errorText}`);
+    console.warn("Failed to set commit status (" + response.status + "): " + await response.text());
   } else {
-    console.log("Commit status successfully published.");
+    console.log("Commit status successfully published: state=" + state + ", description=" + description);
   }
 }
 
-main().catch(error => {
-  console.error("Error setting commit status:", error);
-  // Don't crash the workflow if status posting fails
-});
+main().catch(error => console.error("Error setting commit status:", error));

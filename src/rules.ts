@@ -43,8 +43,7 @@ export function loadRepositoryRules(path = process.env.REPOSITORY_RULES_FILE ?? 
   let customRulesSeen = false;
 
   for (let index = 0; index < lines.length; index++) {
-    const raw = lines[index];
-    const line = raw.trim();
+    const line = lines[index].trim();
     if (!line || line.startsWith("#")) continue;
 
     if (inCustomRules) {
@@ -59,10 +58,22 @@ export function loadRepositoryRules(path = process.env.REPOSITORY_RULES_FILE ?? 
       inCustomRules = false;
     }
 
-    if (line === "custom_rules:") {
-      if (customRulesSeen) throw new Error(`Duplicate custom_rules key in ${path}.`);
+    const customRulesMatch = line.match(/^(custom_rules|customRules)\s*:(.*)$/);
+    if (customRulesMatch) {
+      if (customRulesSeen) throw new Error(`Duplicate custom_rules/customRules key in ${path}.`);
       customRulesSeen = true;
-      inCustomRules = true;
+      if (customRulesMatch[1] === "customRules") {
+        console.warn(`Deprecated configuration key "customRules" in ${path}; use "custom_rules" instead.`);
+      }
+
+      const listValue = customRulesMatch[2].trim();
+      if (listValue === "") {
+        inCustomRules = true;
+      } else if (listValue === "[]") {
+        inCustomRules = false;
+      } else {
+        throw new Error(`Invalid custom rules value at ${path}:${index + 1}; use a YAML list or [].`);
+      }
       continue;
     }
 
@@ -80,7 +91,8 @@ export function loadRepositoryRules(path = process.env.REPOSITORY_RULES_FILE ?? 
     }
 
     if (!categories.has(key)) {
-      throw new Error(`Unknown repository review setting "${key}" at ${path}:${index + 1}.`);
+      console.warn(`Unknown repository review setting "${key}" at ${path}:${index + 1}; ignoring it for backward compatibility.`);
+      continue;
     }
     if (value !== "true" && value !== "false") {
       throw new Error(`Invalid value for "${key}" at ${path}:${index + 1}; expected true or false.`);
@@ -95,10 +107,19 @@ export function loadRepositoryRules(path = process.env.REPOSITORY_RULES_FILE ?? 
   };
 }
 
+const promptNewline = String.fromCharCode(10);
+
 export function formatRepositoryRules(rules: RepositoryRules): string {
   if (!rules.enabled) return "";
-  return [
-    "Repository-specific review categories: " + rules.categories.join(", "),
-    rules.customRules.length ? "Repository-specific rules:\n- " + rules.customRules.join("\n- ") : ""
-  ].filter(Boolean).join("\n");
+
+  const sections = [
+    "Repository-specific review categories: " + rules.categories.join(", ")
+  ];
+  if (rules.customRules.length > 0) {
+    sections.push([
+      "Repository-specific rules:",
+      ...rules.customRules.map(rule => "- " + rule)
+    ].join(promptNewline));
+  }
+  return sections.join(promptNewline);
 }
