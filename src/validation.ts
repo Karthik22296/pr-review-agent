@@ -5,7 +5,8 @@ const categories = new Set(["correctness", "security", "performance", "architect
 const validRiskLevels = new Set(["low", "medium", "high"]);
 
 export function validateReview(result: ReviewResult, maxFindings: number, minimumConfidence: number): ReviewResult {
-  const seen = new Set<string>();
+  const seenLocations = new Set<string>();
+  const seenDescriptions = new Set<string>();
   const findings: Finding[] = [];
 
   for (const raw of result.findings ?? []) {
@@ -22,9 +23,15 @@ export function validateReview(result: ReviewResult, maxFindings: number, minimu
       if (!suggestion) suggestion = null;
     }
 
-    const key = [raw.path ?? "", raw.line ?? "", raw.title.trim().toLowerCase()].join("|");
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const normalize = (value: string) => value.toLowerCase().replace(/\s+/g, " ").replace(/[`*_#]/g, "").trim();
+    const locationKey = [raw.path ?? "", raw.line ?? "", normalize(raw.title)].join("|");
+    const descriptionKey = [normalize(raw.title), normalize(raw.body)].join("|");
+
+    // Exact duplicate descriptions can appear in multiple changed files. Keep the
+    // first occurrence, but preserve findings whose title or explanation differs.
+    if (seenLocations.has(locationKey) || seenDescriptions.has(descriptionKey)) continue;
+    seenLocations.add(locationKey);
+    seenDescriptions.add(descriptionKey);
     findings.push({ ...raw, confidence, suggestion });
     if (findings.length >= maxFindings) break;
   }
