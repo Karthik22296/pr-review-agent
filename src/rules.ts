@@ -59,16 +59,27 @@ export function loadRepositoryRules(path = process.env.REPOSITORY_RULES_FILE ?? 
       inCustomRules = false;
     }
 
-    const isCustomRulesKey = line === "custom_rules:" || line === "customRules:";
-    const isEmptyCustomRulesArray = /^custom_rules\\s*:\\s*\\[\\s*\\]$/.test(line) ||
-      /^customRules\\s*:\\s*\\[\\s*\\]$/.test(line);
-    if (isCustomRulesKey || isEmptyCustomRulesArray) {
+    const customRulesPrefix = line.startsWith("custom_rules:")
+      ? "custom_rules:"
+      : line.startsWith("customRules:")
+        ? "customRules:"
+        : undefined;
+    if (customRulesPrefix) {
       if (customRulesSeen) throw new Error(`Duplicate custom_rules/customRules key in ${path}.`);
       customRulesSeen = true;
-      if (line.startsWith("customRules")) {
+      if (customRulesPrefix === "customRules:") {
         console.warn(`Deprecated configuration key "customRules" in ${path}; use "custom_rules" instead.`);
       }
-      inCustomRules = isCustomRulesKey;
+
+      const listValue = line.slice(customRulesPrefix.length).trim();
+      if (listValue === "") {
+        inCustomRules = true;
+      } else if (listValue === "[]") {
+        // Empty inline arrays are valid YAML and intentionally mean no custom rules.
+        inCustomRules = false;
+      } else {
+        throw new Error(`Invalid custom rules value at ${path}:${index + 1}; use a YAML list or [].`);
+      }
       continue;
     }
 
