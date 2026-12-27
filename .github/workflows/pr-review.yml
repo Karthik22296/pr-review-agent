@@ -241,12 +241,31 @@ jobs:
           if [ -f /tmp/review.md ]; then
             MARKER="<!-- pr-review-agent-reviewed-commit:$HEAD_SHA -->"
             ALREADY_REVIEWED=false
-            if gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments" --paginate --jq '.[].body' 2>/dev/null | grep -Fq "$MARKER"; then
+
+            # Only trust markers published by this workflow's GitHub Actions identity.
+            # Save API output to files so grep reads the complete response without SIGPIPE.
+            if ! gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
+              --jq '.[] | select(.user.login == "github-actions[bot]") | .body // empty' \
+              > /tmp/pr-review-issue-comments.txt; then
+              echo "::error::Could not inspect PR comments to determine whether this commit was already reviewed."
+              exit 1
+            fi
+            if grep -F -- "$MARKER" /tmp/pr-review-issue-comments.txt > /dev/null; then
               ALREADY_REVIEWED=true
             fi
-            if [ "$ALREADY_REVIEWED" = false ] && gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/reviews" --paginate --jq '.[].body' 2>/dev/null | grep -Fq "$MARKER"; then
-              ALREADY_REVIEWED=true
+
+            if [ "$ALREADY_REVIEWED" = false ]; then
+              if ! gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/reviews" --paginate \
+                --jq '.[] | select(.user.login == "github-actions[bot]") | .body // empty' \
+                > /tmp/pr-review-submissions.txt; then
+                echo "::error::Could not inspect PR reviews to determine whether this commit was already reviewed."
+                exit 1
+              fi
+              if grep -F -- "$MARKER" /tmp/pr-review-submissions.txt > /dev/null; then
+                ALREADY_REVIEWED=true
+              fi
             fi
+
             if [ "$ALREADY_REVIEWED" = true ]; then
               echo "A review summary for commit $HEAD_SHA already exists; skipping duplicate summary publication."
             else
