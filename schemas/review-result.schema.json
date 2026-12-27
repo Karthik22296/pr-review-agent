@@ -1,8 +1,9 @@
 {
   "type": "object",
-  "required": ["summary", "findings", "tests"],
+  "required": ["summary", "findings", "tests", "mergeRecommendation"],
   "properties": {
     "summary": { "type": "string" },
+    "mergeRecommendation": { "enum": ["ready", "not_ready", "needs_human_review"] },
     "findings": {
       "type": "array",
       "items": {
