@@ -39,6 +39,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Test PR-head code separately with read-only permissions and no API secrets.
+  # Only the agent's own repository needs this job; reusable consumers run the
+  # trusted agent from main in the review job below.
+  test:
+    name: Build and test PR changes
+    if: github.repository == 'Karthik22296/pr-review-agent' && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout PR changes
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build agent
+        run: npm run build
+
+      - name: Run unit tests
+        run: npm test
+
   review:
     name: Initial AI review
     runs-on: ubuntu-latest
@@ -69,14 +100,6 @@ jobs:
 
       - name: Build agent
         run: npm run build
-
-      - name: Test agent
-        run: |
-          if node -e 'const scripts = require("./package.json").scripts || {}; process.exit(scripts.test ? 0 : 1)'; then
-            npm test
-          else
-            echo "The trusted stable agent does not have a test script yet; tests will run after this test runner is merged."
-          fi
 
       - name: Build review context
         run: |
