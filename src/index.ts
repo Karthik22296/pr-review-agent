@@ -7,15 +7,18 @@ import { resolveGeminiModelCandidates } from "./models.js";
 async function main() {
   const config = loadConfig();
   const providerName = process.env.AI_PROVIDER ?? "gemini";
+  if (providerName !== "gemini" && providerName !== "openai-compatible") {
+    throw new Error(`Unsupported AI_PROVIDER: ${providerName}`);
+  }
+
   const apiKey = providerName === "gemini"
     ? process.env.GEMINI_API_KEY
-    : providerName === "openai-compatible"
-      ? process.env.OPENAI_API_KEY
-      : undefined;
+    : process.env.OPENAI_API_KEY;
 
   if (!apiKey) {
     const keyName = providerName === "gemini" ? "GEMINI_API_KEY" : "OPENAI_API_KEY";
-    throw new Error(`${keyName} is required when AI_PROVIDER=${providerName}`);
+    console.warn(`Notice: ${keyName} is not configured for AI_PROVIDER=${providerName}. Skipping review execution.`);
+    return;
   }
 
   if (providerName === "openai-compatible" && (!config.model || config.model === "auto")) {
