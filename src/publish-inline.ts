@@ -131,11 +131,12 @@ async function main() {
 
   // Map of root comment ID to its replies
   const repliedCommentIds = new Set<number>();
+  const resolutionReplyPattern =
+    /\b(?:fixed|resolved|addressed|implemented|no longer applies|not reproducible|won't fix|wont fix|duplicate)\b/i;
+
   for (const c of existing) {
-    if (c.in_reply_to_id) {
-      if (c.body?.includes("✅ **Resolved in") || c.body?.includes("✅ **Addressed in")) {
-        repliedCommentIds.add(c.in_reply_to_id);
-      }
+    if (c.in_reply_to_id && resolutionReplyPattern.test(c.body ?? "")) {
+      repliedCommentIds.add(c.in_reply_to_id);
     }
     const m = c.body?.match(/<!-- pr-review-fingerprint:([a-f0-9]+) -->/);
     if (m) {
@@ -160,34 +161,47 @@ async function main() {
     if (!m) continue;
 
     const fingerprint = m[1];
-    // If the finding is NOT present in the active review findings, it was resolved!
-    if (!activeFingerprints.has(fingerprint) && !repliedCommentIds.has(c.id)) {
+    const findingResolved = !activeFingerprints.has(fingerprint);
+    const hasResolutionReply = repliedCommentIds.has(c.id);
+
+    // Resolve when the latest review no longer reports the finding, or when
+    // a thread reply clearly confirms a fix, resolution, or accepted disposition.
+    if (findingResolved || hasResolutionReply) {
       console.log(`Auto-resolving comment ${c.id} (fingerprint: ${fingerprint})`);
-      
-      // 1. Post a polite resolution reply
-      try {
-        await fetch(`https://api.github.com/repos/${repository}/pulls/${prNumber}/comments/${c.id}/replies`, {
-          method: "POST",
-          headers: {
-            "Authorization": `Bearer ${token}`,
-            "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            body: `✅ **Resolved in \`${commitId.slice(0, 7)}\`**: This issue was addressed or is no longer detected in the latest changes.`
-          })
-        });
-      } catch (err) {
-        console.warn(`Could not reply to comment ${c.id}:`, err);
+
+      // Add an explanatory reply only when the review itself confirms resolution
+      // and no suitable reply already exists in the thread.
+      if (findingResolved && !hasResolutionReply) {
+        try {
+          const reply = await fetch(`https://api.github.com/repos/${repository}/pulls/${prNumber}/comments/${c.id}/replies`, {
+            method: "POST",
+            headers: {
+              "Authorization": `Bearer ${token}`,
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              body: `✅ **Resolved in \`${commitId.slice(0, 7)}\`**: This issue was addressed or is no longer detected in the latest changes.`
+            })
+          });
+          if (!reply.ok) {
+            console.warn(`Could not reply to comment ${c.id}: HTTP ${reply.status}`);
+          }
+        } catch (err) {
+          console.warn(`Could not reply to comment ${c.id}:`, err);
+        }
       }
 
-      // 2. Mark thread as resolved in GitHub UI via GraphQL
+      // Resolve the GitHub review thread whether resolution was confirmed by
+      // the latest review or by a suitable reply already present in the thread.
       const thread = threadMap.get(c.id);
       if (thread && !thread.isResolved) {
         const resolved = await resolveThreadViaGraphQL(token, thread.id);
         if (resolved) {
           console.log(`Thread ${thread.id} successfully resolved via GraphQL.`);
+        } else {
+          console.warn(`Could not resolve review thread ${thread.id}.`);
         }
       }
     }
