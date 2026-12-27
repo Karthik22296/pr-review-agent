@@ -58,6 +58,9 @@ jobs:
       - name: Build agent
         run: npm run build
 
+      - name: Run unit tests
+        run: node --test dist/rules.test.js dist/providers/openai-compatible.test.js
+
       - name: Build review context
         id: context
         env:
@@ -123,11 +126,25 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          {
-            echo
-            echo "Existing CI/check results:"
-            gh api "repos/$REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" --jq '.check_runs[] | select(.conclusion != null and .name != "Initial AI review") | "- " + .name + ": " + .conclusion' || echo "- (check-runs unavailable)"
-          } >> /tmp/review-context.txt
+          if ! gh api "repos/$REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" > /tmp/check-runs.json; then
+            echo '{"check_runs":[]}' > /tmp/check-runs.json
+          fi
+          node - <<'NODE' >> /tmp/review-context.txt
+          const fs = require('fs');
+          const payload = JSON.parse(fs.readFileSync('/tmp/check-runs.json', 'utf8'));
+          const runs = (payload.check_runs || []).filter(run => !['Initial AI review', 'AI PR Review'].includes(run.name));
+          const allSuccessful = runs.length > 0 && runs.every(run => run.status === 'completed' && run.conclusion === 'success');
+          fs.writeFileSync('/tmp/ci-ready.txt', allSuccessful ? 'true' : 'false');
+          console.log('');
+          console.log('Existing CI/check results:');
+          if (runs.length === 0) {
+            console.log('- No external check runs found for this commit. CI readiness is unknown; AI will not mark this PR merge-ready.');
+          } else {
+            for (const run of runs) {
+              console.log('- ' + run.name + ': ' + (run.status === 'completed' ? run.conclusion : 'pending'));
+            }
+          }
+          NODE
 
       - name: Prepare repository rules
         env:
@@ -207,6 +224,13 @@ jobs:
 
           const reviewedCommitMarker = `<!-- pr-review-agent-reviewed-commit:${process.env.HEAD_SHA} -->`;
 
+          const ciReady = fs.existsSync('/tmp/ci-ready.txt') &&
+            fs.readFileSync('/tmp/ci-ready.txt', 'utf8').trim() === 'true';
+          const hasBlockingFindings = (r.findings || []).some(f =>
+            ['critical', 'high', 'medium'].includes(f.severity)
+          );
+          const aiMergeReady = r.mergeRecommendation === 'ready' && ciReady && !hasBlockingFindings;
+
           const bodyParts = [
             reviewedCommitMarker,
             '',
@@ -214,6 +238,7 @@ jobs:
             '',
             riskSection,
             '',
+            ...(aiMergeReady ? ['### ✅ Looks good to me (AI review)', 'No blocking findings were identified and all detected CI checks passed. This is an AI recommendation, not a human approval.', ''] : []),
             '### Summary',
             r.summary || 'No summary provided.',
             ''
