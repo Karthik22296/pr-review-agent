@@ -57,7 +57,12 @@ export function findReferencedFiles(
     if (!file || typeof file.path !== "string" || typeof file.content !== "string") continue;
 
     for (const match of file.content.matchAll(importPattern)) {
-      const base = posix.normalize(posix.join(posix.dirname(file.path), match[1]));
+      // Bundlers permit query/hash suffixes in module specifiers (e.g. ?raw).
+      // Resolve the underlying repository path while still applying the
+      // explicit source-extension allowlist below.
+      const specifier = match[1].split(/[?#]/, 1)[0];
+      if (!specifier) continue;
+      const base = posix.normalize(posix.join(posix.dirname(file.path), specifier));
       if (base === ".." || base.startsWith("../") || base.startsWith("/")) continue;
 
       for (const candidate of candidatePaths(base)) {
