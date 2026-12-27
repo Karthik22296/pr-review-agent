@@ -111,6 +111,6 @@ export function formatRepositoryRules(rules: RepositoryRules): string {
   if (!rules.enabled) return "";
   return [
     "Repository-specific review categories: " + rules.categories.join(", "),
-    rules.customRules.length ? "Repository-specific rules:\\n- " + rules.customRules.join("\\n- ") : ""
-  ].filter(Boolean).join("\\n");
+    rules.customRules.length ? "Repository-specific rules:\n- " + rules.customRules.join("\n- ") : ""
+  ].filter(Boolean).join("\n");
 }
