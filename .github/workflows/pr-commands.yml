@@ -25,12 +25,14 @@ jobs:
   command:
     if: startsWith(github.event.comment.body, '/ask') || startsWith(github.event.comment.body, '/review')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
+      # Run the trusted agent code; comments and diff context are passed as data.
       - name: Checkout agent
         uses: actions/checkout@v4
         with:
           repository: Karthik22296/pr-review-agent
-          ref: ${{ github.repository == 'Karthik22296/pr-review-agent' && (github.event.pull_request.head.sha || github.sha) || 'main' }}
+          ref: main
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -39,7 +41,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Build agent
         run: npm run build
