@@ -6,7 +6,7 @@ export interface RepositoryRules {
   customRules: string[];
 }
 
-const categories = new Set([
+const categoryNames = [
   "correctness",
   "security",
   "performance",
@@ -15,41 +15,82 @@ const categories = new Set([
   "maintainability",
   "accessibility",
   "dependencies"
-]);
+] as const;
+const categories = new Set<string>(categoryNames);
+
+function parseScalar(value: string): string {
+  const trimmed = value.trim();
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
 
 export function loadRepositoryRules(path = process.env.REPOSITORY_RULES_FILE ?? ".github/pr-review.yml"): RepositoryRules {
-  if (!existsSync(path)) return { enabled: true, categories: [...categories], customRules: [] };
+  const defaults: RepositoryRules = {
+    enabled: true,
+    categories: [...categoryNames],
+    customRules: []
+  };
+  if (!existsSync(path)) return defaults;
 
   const lines = readFileSync(path, "utf8").split(/\r?\n/);
-  let enabled = true;
-  const selected: string[] = [];
+  let enabled = defaults.enabled;
+  const categoryOverrides = new Map<string, boolean>();
   const customRules: string[] = [];
-  let inCustom = false;
+  let inCustomRules = false;
+  let customRulesSeen = false;
 
-  for (const raw of lines) {
+  for (let index = 0; index < lines.length; index++) {
+    const raw = lines[index];
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;
-    if (line === "custom_rules:" || line === "customRules:") {
-      inCustom = true;
+
+    if (inCustomRules) {
+      if (/^-\s+/.test(line)) {
+        const value = parseScalar(line.replace(/^-\s+/, ""));
+        if (!value || value.length > 500) {
+          throw new Error(`Invalid custom_rules entry at ${path}:${index + 1}; entries must contain 1-500 characters.`);
+        }
+        customRules.push(value);
+        continue;
+      }
+      inCustomRules = false;
+    }
+
+    if (line === "custom_rules:") {
+      if (customRulesSeen) throw new Error(`Duplicate custom_rules key in ${path}.`);
+      customRulesSeen = true;
+      inCustomRules = true;
       continue;
     }
-    if (inCustom && /^-\s+/.test(line)) {
-      customRules.push(line.replace(/^-\s+/, "").replace(/^["']|["']$/g, "").slice(0, 500));
+
+    const separator = line.indexOf(":");
+    if (separator < 1) throw new Error(`Invalid configuration at ${path}:${index + 1}; expected key: value.`);
+    const key = line.slice(0, separator).trim();
+    const value = line.slice(separator + 1).trim();
+
+    if (key === "enabled") {
+      if (value !== "true" && value !== "false") {
+        throw new Error(`Invalid enabled value at ${path}:${index + 1}; expected true or false.`);
+      }
+      enabled = value === "true";
       continue;
     }
-    if (line.startsWith("enabled:")) {
-      enabled = line.split(":")[1]?.trim() !== "false";
-      inCustom = false;
-      continue;
+
+    if (!categories.has(key)) {
+      throw new Error(`Unknown repository review setting "${key}" at ${path}:${index + 1}.`);
     }
-    const match = line.match(/^([a-z]+):\s*(true|false)$/);
-    if (match && categories.has(match[1]) && match[2] === "true") selected.push(match[1]);
-    if (!line.startsWith("-")) inCustom = false;
+    if (value !== "true" && value !== "false") {
+      throw new Error(`Invalid value for "${key}" at ${path}:${index + 1}; expected true or false.`);
+    }
+    categoryOverrides.set(key, value === "true");
   }
 
   return {
     enabled,
-    categories: selected.length ? [...new Set(selected)] : [...categories],
+    categories: categoryNames.filter(category => categoryOverrides.get(category) ?? true),
     customRules
   };
 }

@@ -1,15 +1,21 @@
 {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PR Review Repository Configuration",
   "type": "object",
   "properties": {
-    "enabled": { "type": "boolean" },
-    "rules": {
-      "type": "object",
-      "additionalProperties": { "type": "boolean" }
-    },
+    "enabled": { "type": "boolean", "default": true },
+    "correctness": { "type": "boolean", "default": true },
+    "security": { "type": "boolean", "default": true },
+    "performance": { "type": "boolean", "default": true },
+    "architecture": { "type": "boolean", "default": true },
+    "testing": { "type": "boolean", "default": true },
+    "maintainability": { "type": "boolean", "default": true },
+    "accessibility": { "type": "boolean", "default": true },
+    "dependencies": { "type": "boolean", "default": true },
     "custom_rules": {
       "type": "array",
-      "items": { "type": "string", "maxLength": 500 }
+      "items": { "type": "string", "minLength": 1, "maxLength": 500 }
     }
   },
-  "additionalProperties": true
+  "additionalProperties": false
 }
