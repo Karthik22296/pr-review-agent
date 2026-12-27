@@ -164,6 +164,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           node - <<'NODE'
           const fs = require('fs');
@@ -204,7 +205,11 @@ jobs:
 
           const tests = (r.tests || []).map(t => `- ${t}`).join('\n');
 
+          const reviewedCommitMarker = `<!-- pr-review-agent-reviewed-commit:${process.env.HEAD_SHA} -->`;
+
           const bodyParts = [
+            reviewedCommitMarker,
+            '',
             '## 🤖 Initial PR Review',
             '',
             riskSection,
@@ -234,7 +239,19 @@ jobs:
           fs.writeFileSync('/tmp/review.md', bodyParts.join('\n'));
           NODE
           if [ -f /tmp/review.md ]; then
-            gh pr review "$PR_NUMBER" --repo "$REPOSITORY" --comment --body-file /tmp/review.md || gh pr comment "$PR_NUMBER" --repo "$REPOSITORY" --body-file /tmp/review.md
+            MARKER="<!-- pr-review-agent-reviewed-commit:$HEAD_SHA -->"
+            ALREADY_REVIEWED=false
+            if gh api "repos/$REPOSITORY/issues/$PR_NUMBER/comments" --paginate --jq '.[].body' 2>/dev/null | grep -Fq "$MARKER"; then
+              ALREADY_REVIEWED=true
+            fi
+            if [ "$ALREADY_REVIEWED" = false ] && gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/reviews" --paginate --jq '.[].body' 2>/dev/null | grep -Fq "$MARKER"; then
+              ALREADY_REVIEWED=true
+            fi
+            if [ "$ALREADY_REVIEWED" = true ]; then
+              echo "A review summary for commit $HEAD_SHA already exists; skipping duplicate summary publication."
+            else
+              gh pr review "$PR_NUMBER" --repo "$REPOSITORY" --comment --body-file /tmp/review.md || gh pr comment "$PR_NUMBER" --repo "$REPOSITORY" --body-file /tmp/review.md
+            fi
           fi
 
       - name: Publish inline comments
