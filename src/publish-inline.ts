@@ -138,17 +138,19 @@ async function main() {
   // response must override an earlier "fixed" confirmation.
   const replyStatusByRoot = new Map<number, "resolved" | "unresolved">();
   const resolutionPatterns = [
-    /^(?:(?:i|we)\s+)?(?:have\s+)?(?:fixed|resolved|addressed)\b/,
+    /^(?:(?:i|we)\s+)?(?:have\s+)?(?:fixed|resolved|addressed)\b(?!\s*\?)/,
     /^(?:this|it|the issue|the finding)\s+(?:is|has been|was)\s+(?:fixed|resolved|addressed)\b/,
     /^implemented\s+(?:the\s+)?(?:fix|change|suggestion)\b/,
     /^(?:no longer applies|not reproducible|won't fix|wont fix|duplicate of)\b/
   ];
   const unresolvedPatterns = [
-    /^(?:(?:i|we)\s+)?(?:haven't|hasn't|have not|has not|wasn't|was not|isn't|is not|didn't|did not)\b.*\b(?:fixed|resolved|addressed)\b/,
+    /^(?:(?:i|we)\s+)?(?:haven't|hasn't|have not|has not|wasn't|was not|isn't|is not|didn't|did not|never)\b.*\b(?:fixed|resolved|addressed)\b/,
     /^(?:this|it|the issue|the finding)\s+(?:is|has|was)\s+not\s+(?:been\s+)?(?:fixed|resolved|addressed)\b/,
     /^(?:still\s+)?(?:not fixed|not resolved|not addressed|open|unresolved)\b/,
     /^(?:will|should|would|could|can|needs? to be|to be)\b.*\b(?:fixed|resolved|addressed)\b/,
-    /^not a duplicate\b/
+    /^not a duplicate\b/,
+    /\b(?:haven't|hasn't|have not|has not|wasn't|was not|isn't|is not|didn't|did not|never)\s+(?:been\s+)?(?:fixed|resolved|addressed)\b/,
+    /\b(?:will be|should be|would be|could be|to be)\s+(?:fixed|resolved|addressed)\b/
   ];
   const classifyReply = (body: string): "resolved" | "unresolved" | undefined => {
     const normalized = body
