@@ -45,7 +45,7 @@ A global, repository-agnostic AI-powered GitHub Pull Request reviewer built with
      ├── Provider Registry (src/providers/registry.ts)
      ├── Gemini Provider with model discovery and retries (src/providers/gemini.ts)
      └── OpenAI-compatible Chat Completions provider (src/providers/openai-compatible.ts)
-     └── Defensive schema validation with suggestions (src/validation.ts)
+     ├── Defensive schema validation with suggestions (src/validation.ts)
                                 ↓
                        Review Publication
      ├── 1-Click inline suggestion comments (src/publish-inline.ts)
