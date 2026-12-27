@@ -53,3 +53,20 @@ test("explicitly disabled categories are preserved even when every category is d
 test("formatRepositoryRules honours enabled=false", () => {
   assert.equal(formatRepositoryRules({ enabled: false, categories: [], customRules: [] }), "");
 });
+
+test("formatRepositoryRules joins custom rules with actual line breaks", () => {
+  const newline = String.fromCharCode(10);
+  const literalBackslashN = String.fromCharCode(92) + "n";
+  const output = formatRepositoryRules({
+    enabled: true,
+    categories: ["security"],
+    customRules: ["Use transactions.", "Avoid raw exception details."]
+  });
+
+  assert.ok(output.includes(
+    "Repository-specific rules:" + newline +
+    "- Use transactions." + newline +
+    "- Avoid raw exception details."
+  ));
+  assert.equal(output.includes(literalBackslashN), false);
+});
