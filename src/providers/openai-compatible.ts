@@ -32,7 +32,7 @@ export class OpenAICompatibleProvider implements ReviewProvider {
       throw new Error("OPENAI_BASE_URL must use HTTPS; HTTP is allowed only for localhost or loopback testing.");
     }
 
-    const basePath = parsedBaseUrl.pathname.replace(/\\/+$/, "");
+    const basePath = parsedBaseUrl.pathname.replace(new RegExp("/+$"), "");
     this.endpoint = parsedBaseUrl.origin + basePath + "/chat/completions";
   }
 
@@ -77,7 +77,7 @@ export class OpenAICompatibleProvider implements ReviewProvider {
     const content = payload.choices?.[0]?.message?.content;
     if (typeof content === "string" && content.trim()) return content;
     if (Array.isArray(content)) {
-      const text = content.filter(part => part.type === "text" && typeof part.text === "string").map(part => part.text).join("");
+      const text = content.filter(part => Boolean(part) && part.type === "text" && typeof part.text === "string").map(part => part.text).join("");
       if (text.trim()) return text;
     }
     throw new Error("OpenAI-compatible provider returned an empty assistant response.");
