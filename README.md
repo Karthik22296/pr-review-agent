@@ -43,7 +43,8 @@ A global, repository-agnostic AI-powered GitHub Pull Request reviewer built with
                                 ↓
                         AI Provider Runner
      ├── Provider Registry (src/providers/registry.ts)
-     ├── Gemini Provider with model discovery and retries (src/providers/gemini.ts)\n     └── OpenAI-compatible Chat Completions provider (src/providers/openai-compatible.ts)
+     ├── Gemini Provider with model discovery and retries (src/providers/gemini.ts)
+     └── OpenAI-compatible Chat Completions provider (src/providers/openai-compatible.ts)
      └── Defensive schema validation with suggestions (src/validation.ts)
                                 ↓
                        Review Publication
@@ -166,13 +167,18 @@ npm run build
 
 # Run unit tests
 npm test
+
+# Run unit tests
+npm test
 ```
 
 ### Environment Variables
 
 | Variable | Description |
 | :--- | :--- |
-| `GEMINI_API_KEY` | API key for Google Gemini provider (when `AI_PROVIDER=gemini`) |\n| `OPENAI_API_KEY` | API key for an OpenAI-compatible provider (when `AI_PROVIDER=openai-compatible`) |\n| `OPENAI_BASE_URL` | Optional API base URL, e.g. `https://api.openai.com/v1` or a compatible endpoint |
+| `GEMINI_API_KEY` | API key for Google Gemini provider (when `AI_PROVIDER=gemini`) |
+| `OPENAI_API_KEY` | API key for an OpenAI-compatible provider (when `AI_PROVIDER=openai-compatible`) |
+| `OPENAI_BASE_URL` | Optional API base URL, e.g. `https://api.openai.com/v1` or a compatible endpoint |
 | `AI_PROVIDER` | Provider identifier: `gemini` (default) or `openai-compatible` |
 | `AI_MODEL` | Model name (default: `gemini-3.8-flash`) |
 | `REVIEW_CONTEXT` | Raw string review context (or use `REVIEW_CONTEXT_FILE`) |
