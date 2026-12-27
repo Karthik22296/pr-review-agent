@@ -18,6 +18,10 @@ async function main() {
     throw new Error(`${keyName} is required when AI_PROVIDER=${providerName}`);
   }
 
+  if (providerName === "openai-compatible" && (!config.model || config.model === "auto")) {
+    throw new Error("Set a concrete ai-model when AI_PROVIDER=openai-compatible; dynamic model discovery is currently Gemini-only.");
+  }
+
   const isDeep = process.env.DEEP_REVIEW_MODE === "true";
   const modelCandidates = providerName === "gemini"
     ? await resolveGeminiModelCandidates(apiKey, { deep: isDeep, explicitModel: config.model })
