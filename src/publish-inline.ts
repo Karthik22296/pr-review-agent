@@ -16,6 +16,7 @@ interface PullComment {
   node_id?: string;
   body?: string;
   in_reply_to_id?: number;
+  created_at?: string;
 }
 
 interface ReviewThreadNode {
@@ -129,22 +130,44 @@ async function main() {
   const existing: PullComment[] = existingResponse.ok ? ((await existingResponse.json()) as PullComment[]) : [];
   const existingFingerprints = new Set<string>();
 
-  // Map of root comment ID to its replies
-  const repliedCommentIds = new Set<number>();
-  const resolutionReplyPattern =
-    /\b(?:fixed|resolved|addressed|implemented|no longer applies|not reproducible|won't fix|wont fix|duplicate)\b/i;
-  const unresolvedReplyPattern =
-    /\b(?:not|isn't|is not|still|yet|needs? to be|hasn't been|has not been)\b.{0,24}\b(?:fixed|resolved|addressed|implemented)\b/i;
+  // Evaluate explicit status replies in chronological order. A later unresolved
+  // response must override an earlier "fixed" confirmation.
+  const replyStatusByRoot = new Map<number, "resolved" | "unresolved">();
+  const resolutionPatterns = [
+    /^(?:(?:i|we)\s+)?(?:have\s+)?(?:fixed|resolved|addressed)\b/,
+    /^(?:this|it|the issue|the finding)\s+(?:is|has been|was)\s+(?:fixed|resolved|addressed)\b/,
+    /^implemented\s+(?:the\s+)?(?:fix|change|suggestion)\b/,
+    /^(?:no longer applies|not reproducible|won't fix|wont fix|duplicate of)\b/
+  ];
+  const unresolvedPatterns = [
+    /^(?:(?:i|we)\s+)?(?:haven't|hasn't|have not|has not|wasn't|was not|isn't|is not|didn't|did not)\b.*\b(?:fixed|resolved|addressed)\b/,
+    /^(?:this|it|the issue|the finding)\s+(?:is|has|was)\s+not\s+(?:been\s+)?(?:fixed|resolved|addressed)\b/,
+    /^(?:still\s+)?(?:not fixed|not resolved|not addressed|open|unresolved)\b/,
+    /^(?:will|should|would|could|can|needs? to be|to be)\b.*\b(?:fixed|resolved|addressed)\b/,
+    /^not a duplicate\b/
+  ];
+  const classifyReply = (body: string): "resolved" | "unresolved" | undefined => {
+    const normalized = body
+      .replace(/^\s*✅\s*/u, "")
+      .replace(/[`*_>#]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+    if (!normalized || normalized.includes("?")) return undefined;
+    if (unresolvedPatterns.some(pattern => pattern.test(normalized))) return "unresolved";
+    if (resolutionPatterns.some(pattern => pattern.test(normalized))) return "resolved";
+    return undefined;
+  };
+
+  const orderedReplies = existing
+    .filter(comment => comment.in_reply_to_id)
+    .sort((a, b) => Date.parse(a.created_at ?? "") - Date.parse(b.created_at ?? ""));
+  for (const reply of orderedReplies) {
+    const status = classifyReply(reply.body ?? "");
+    if (status && reply.in_reply_to_id) replyStatusByRoot.set(reply.in_reply_to_id, status);
+  }
 
   for (const c of existing) {
-    const replyBody = c.body ?? "";
-    if (
-      c.in_reply_to_id &&
-      resolutionReplyPattern.test(replyBody) &&
-      !unresolvedReplyPattern.test(replyBody)
-    ) {
-      repliedCommentIds.add(c.in_reply_to_id);
-    }
     const m = c.body?.match(/<!-- pr-review-fingerprint:([a-f0-9]+) -->/);
     if (m) {
       existingFingerprints.add(m[1]);
@@ -169,16 +192,21 @@ async function main() {
 
     const fingerprint = m[1];
     const findingResolved = !activeFingerprints.has(fingerprint);
-    const hasResolutionReply = repliedCommentIds.has(c.id);
+    const replyStatus = replyStatusByRoot.get(c.id);
+    const hasResolutionReply = replyStatus === "resolved";
+    const hasLatestUnresolvedReply = replyStatus === "unresolved";
+    const thread = threadMap.get(c.id);
+    const shouldReply = findingResolved && !hasResolutionReply && !hasLatestUnresolvedReply;
+    const shouldResolveThread = Boolean(
+      thread && !thread.isResolved && !hasLatestUnresolvedReply && (findingResolved || hasResolutionReply)
+    );
 
-    // Resolve when the latest review no longer reports the finding, or when
-    // a thread reply clearly confirms a fix, resolution, or accepted disposition.
-    if (findingResolved || hasResolutionReply) {
+    // A later explicit unresolved reply takes precedence over an older fix claim
+    // and over the automatic finding-disappeared heuristic.
+    if (shouldReply || shouldResolveThread) {
       console.log(`Auto-resolving comment ${c.id} (fingerprint: ${fingerprint})`);
 
-      // Add an explanatory reply only when the review itself confirms resolution
-      // and no suitable reply already exists in the thread.
-      if (findingResolved && !hasResolutionReply) {
+      if (shouldReply) {
         try {
           const reply = await fetch(`https://api.github.com/repos/${repository}/pulls/${prNumber}/comments/${c.id}/replies`, {
             method: "POST",
@@ -200,10 +228,7 @@ async function main() {
         }
       }
 
-      // Resolve the GitHub review thread whether resolution was confirmed by
-      // the latest review or by a suitable reply already present in the thread.
-      const thread = threadMap.get(c.id);
-      if (thread && !thread.isResolved) {
+      if (shouldResolveThread && thread) {
         const resolved = await resolveThreadViaGraphQL(token, thread.id);
         if (resolved) {
           console.log(`Thread ${thread.id} successfully resolved via GraphQL.`);
