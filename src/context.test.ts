@@ -70,3 +70,12 @@ test("ignores imports that do not exist in the repository tree", () => {
     []
   );
 });
+
+test("discovers static re-exports and literal dynamic imports", () => {
+  assert.deepEqual(
+    findReferencedFiles([
+      source("src/app.ts", 'export { helper } from "./helper"; const lazy = import("./lazy-module");')
+    ], ["src/helper.ts", "src/lazy-module/index.ts"]),
+    ["src/helper.ts", "src/lazy-module/index.ts"]
+  );
+});
