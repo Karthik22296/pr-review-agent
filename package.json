@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "build": "tsc",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "test": "node --test dist/*.test.js"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1"
