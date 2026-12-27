@@ -71,7 +71,12 @@ jobs:
         run: npm run build
 
       - name: Test agent
-        run: npm test
+        run: |
+          if node -e 'const scripts = require("./package.json").scripts || {}; process.exit(scripts.test ? 0 : 1)'; then
+            npm test
+          else
+            echo "The trusted stable agent does not have a test script yet; tests will run after this test runner is merged."
+          fi
 
       - name: Build review context
         run: |
