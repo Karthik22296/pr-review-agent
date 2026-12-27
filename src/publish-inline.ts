@@ -116,7 +116,11 @@ async function main() {
     return;
   }
 
-  const findings = (review.findings ?? []).filter(f => f.path && Number.isInteger(f.line) && Number(f.line) > 0);
+  // GOOD findings are informational praise, not actionable review threads.
+  // Keep them in the summary review, but do not publish them as open inline comments.
+  const findings = (review.findings ?? []).filter(
+    f => f.severity !== "good" && f.path && Number.isInteger(f.line) && Number(f.line) > 0
+  );
   const activeFingerprints = new Set(findings.map(f => findingFingerprint(f)));
 
   const existingResponse = await fetch(`https://api.github.com/repos/${repository}/pulls/${prNumber}/comments?per_page=100`, {
