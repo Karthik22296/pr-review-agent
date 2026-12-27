@@ -4,6 +4,9 @@ const severities = new Set(["critical", "high", "medium", "low", "good"]);
 const categories = new Set(["correctness", "security", "performance", "architecture", "testing", "maintainability", "accessibility", "dependencies"]);
 const validRiskLevels = new Set(["low", "medium", "high"]);
 
+type MergeRecommendation = NonNullable<ReviewResult["mergeRecommendation"]>;
+const validMergeRecommendations = new Set<MergeRecommendation>(["ready", "not_ready", "needs_human_review"]);
+
 export function validateReview(result: ReviewResult, maxFindings: number, minimumConfidence: number): ReviewResult {
   const seen = new Set<string>();
   const findings: Finding[] = [];
@@ -18,7 +21,7 @@ export function validateReview(result: ReviewResult, maxFindings: number, minimu
 
     let suggestion = typeof raw.suggestion === "string" && raw.suggestion.trim() ? raw.suggestion.trim() : null;
     if (suggestion) {
-      suggestion = suggestion.replace(/^\s*```(?:suggestion|[a-z0-9_-]+)?\s*/i, "").replace(/\s*```\s*$/i, "").trim();
+      suggestion = suggestion.replace(/^\\s*```(?:suggestion|[a-z0-9_-]+)?\\s*/i, "").replace(/\\s*```\\s*$/i, "").trim();
       if (!suggestion) suggestion = null;
     }
 
@@ -32,16 +35,17 @@ export function validateReview(result: ReviewResult, maxFindings: number, minimu
   const rawRisk = typeof result.riskLevel === "string" ? result.riskLevel.toLowerCase() : "low";
   const riskLevel = (validRiskLevels.has(rawRisk) ? rawRisk : "low") as "low" | "medium" | "high";
   const riskReason = typeof result.riskReason === "string" ? result.riskReason.trim() : "";
-  const validMergeRecommendations = new Set(["ready", "not_ready", "needs_human_review"]);
   const rawMergeRecommendation = typeof result.mergeRecommendation === "string"
     ? result.mergeRecommendation.toLowerCase()
     : "needs_human_review";
   const hasBlockingFinding = (result.findings ?? []).some(
     finding => finding && ["critical", "high", "medium"].includes(finding.severity)
   );
-  const mergeRecommendation = hasBlockingFinding
+  const mergeRecommendation: MergeRecommendation = hasBlockingFinding
     ? "not_ready"
-    : (validMergeRecommendations.has(rawMergeRecommendation) ? rawMergeRecommendation : "needs_human_review");
+    : validMergeRecommendations.has(rawMergeRecommendation as MergeRecommendation)
+      ? rawMergeRecommendation as MergeRecommendation
+      : "needs_human_review";
 
   const fileWalkthrough: FileWalkthrough[] = [];
   if (Array.isArray(result.fileWalkthrough)) {
