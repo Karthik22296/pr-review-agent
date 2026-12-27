@@ -4,12 +4,25 @@ const sourceExtensions = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", 
 const indexExtensions = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"];
 
 function candidatePaths(base: string): string[] {
-  const candidates = [base];
-  if (!/\.[a-z0-9]+$/i.test(base)) {
-    for (const extension of sourceExtensions) candidates.push(base + extension);
-    for (const extension of indexExtensions) candidates.push(posix.join(base, "index" + extension));
+  const extension = posix.extname(base).toLowerCase();
+  if (extension) {
+    const withoutExtension = base.slice(0, -extension.length);
+    const equivalents: Record<string, string[]> = {
+      ".js": [".js", ".ts", ".tsx"],
+      ".jsx": [".jsx", ".tsx"],
+      ".mjs": [".mjs", ".mts"],
+      ".cjs": [".cjs", ".cts"]
+    };
+    return equivalents[extension]
+      ? equivalents[extension].map(item => withoutExtension + item)
+      : [base];
   }
-  return candidates;
+
+  return [
+    base,
+    ...sourceExtensions.map(item => base + item),
+    ...indexExtensions.map(item => posix.join(base, "index" + item))
+  ];
 }
 
 /** Resolve bounded repository-local imports from the source blocks in the review context. */
@@ -18,12 +31,12 @@ export function findReferencedFiles(context: string, repositoryPaths: string[], 
   const alreadyIncluded = new Set<string>();
   const discovered: string[] = [];
   const blocks = context.matchAll(/--- Source: ([^\r\n]+) ---\r?\n([\s\S]*?)(?=\r?\n--- (?:Source|Referenced source): |$)/g);
+  const importPattern = /\b(?:from\s*|(?:import|require)\s*\(?\s*)["'](\.{1,2}\/[^"']+)["']/g;
 
   for (const block of blocks) {
     const sourcePath = block[1].trim();
     const source = block[2];
     alreadyIncluded.add(sourcePath);
-    const importPattern = /\b(?:from\s*|import\s*|require\s*\()\s*["'](\.{1,2}\/[^"']+)["']/g;
 
     for (const match of source.matchAll(importPattern)) {
       const base = posix.normalize(posix.join(posix.dirname(sourcePath), match[1]));
