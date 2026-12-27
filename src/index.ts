@@ -4,6 +4,7 @@ import { createProvider } from "./providers/registry.js";
 import { runReview } from "./review.js";
 import { resolveGeminiModelCandidates } from "./models.js";
 import { isProviderUnavailable, type ProviderFailure } from "./provider-errors.js";
+import { buildDeepReviewDirective } from "./deep-review-context.js";
 
 function writeUnavailableMarker(provider: string, reason: string, error?: unknown): void {
   const unavailableFile = process.env.REVIEW_UNAVAILABLE_FILE ?? "/tmp/review-unavailable.json";
@@ -51,10 +52,7 @@ async function main(): Promise<void> {
     console.warn("Notice: DEEP_REVIEW_MODE is enabled. Proceeding with deep analysis.");
     config.maxFindings = 15;
     config.minimumConfidence = 0.6;
-    if (process.env.TRIAGE_REASON) {
-      context += "\n\n=== DEEP REVIEW DIRECTIVE ===\nThis PR was flagged as HIGH RISK because: " +
-        process.env.TRIAGE_REASON + "\nPerform a deep, thorough security and logic review.\n";
-    }
+    context += buildDeepReviewDirective(process.env.TRIAGE_REASON ?? "");
   }
 
   try {
