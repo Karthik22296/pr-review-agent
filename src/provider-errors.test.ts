@@ -23,3 +23,11 @@ test("recognizes network errors and unavailable model responses", () => {
   assert.equal(isProviderUnavailable(new Error("fetch failed: ECONNRESET")), true);
   assert.equal(isProviderUnavailable(new Error("model is not supported by this endpoint")), true);
 });
+
+test("recognizes retired model IDs returned as HTTP 404", () => {
+  const error = Object.assign(
+    new Error("models/gemini-2.5-pro: [404 Not Found] This model models/gemini-2.5-pro is no longer available to new users."),
+    { status: 404 }
+  );
+  assert.equal(isProviderUnavailable(error), true);
+});
