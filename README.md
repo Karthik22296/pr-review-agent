@@ -141,7 +141,8 @@ custom_rules:
 
 ## Security Model
 
-- **Safe Execution**: The reusable workflow executes static analysis and prompt generation inside an isolated runner; it never builds or executes untrusted pull request code.
+- **Privileged review**: The AI-review job checks out the trusted `main` version of the agent and reads the PR diff/source through the GitHub API; it does not execute PR-head code with model or write secrets.
+- **PR validation**: The agent repository tests PR-head code in a separate job with read-only repository permissions, no model secrets, and checkout credentials disabled.
 - **Data Boundaries**: Review guidelines and configuration files are read strictly as data.
 - **No Direct Merges**: The review agent provides purely informational reviews and suggestions; human review remains authoritative.
 
@@ -162,6 +163,9 @@ npm ci
 
 # Compile TypeScript
 npm run build
+
+# Run unit tests
+npm test
 ```
 
 ### Environment Variables
