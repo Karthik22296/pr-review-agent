@@ -79,3 +79,12 @@ test("discovers static re-exports and literal dynamic imports", () => {
     ["src/helper.ts", "src/lazy-module/index.ts"]
   );
 });
+
+test("handles wildcard re-exports and import query/hash suffixes", () => {
+  assert.deepEqual(
+    findReferencedFiles([
+      source("src/app.ts", 'export * from "./wildcard"; import "./helper.ts?raw"; import "./helper.ts#fragment"; import "./styles.css?inline";')
+    ], ["src/wildcard.ts", "src/helper.ts", "src/styles.css"]),
+    ["src/wildcard.ts", "src/helper.ts"]
+  );
+});
