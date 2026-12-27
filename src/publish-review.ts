@@ -79,7 +79,11 @@ export function buildReviewMarkdown(review: ReviewDocument): string {
     }
   }
 
-  const findings = Array.isArray(review.findings) ? review.findings as ReviewFinding[] : [];
+  const findings = Array.isArray(review.findings)
+    ? review.findings.filter((item): item is ReviewFinding =>
+      Boolean(item) && typeof item === "object"
+    ) as ReviewFinding[]
+    : [];
   if (findings.length > 0) {
     const rendered = findings.map(finding => {
       const severity = text(finding.severity).toLowerCase();
